@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local LLM Proxy Chat</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
+    --grid: #e1e0d9; --border: rgba(11,11,11,.10); --wash: rgba(11,11,11,.04);
+    --s1: #2a78d6; --mine: #e8f0fb; --crit: #d03b3b; --good: #0ca30c; --warn-text: #8a5a00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink2: #c3c2b7; --muted: #898781;
+      --grid: #2c2c2a; --border: rgba(255,255,255,.10); --wash: rgba(255,255,255,.05);
+      --s1: #3987e5; --mine: #17283d; --warn-text: #fab219;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --border: rgba(255,255,255,.10); --wash: rgba(255,255,255,.05);
+    --s1: #3987e5; --mine: #17283d; --warn-text: #fab219;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; display: flex; flex-direction: column; }
+  button, select, input, textarea { font: inherit; color: var(--ink); }
+  button { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button:hover { background: var(--wash); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--s1); color: #fff; border-color: transparent; }
+  button.primary:hover { filter: brightness(1.08); }
+  a.btn { text-decoration: none; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; font-size: 14px; }
+  a.btn:hover { background: var(--wash); }
+  :focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+  select, input[type=number] { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
+
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  header .spacer { flex: 1; }
+  #model { max-width: min(420px, 70vw); }
+  .tag { font-size: 11px; color: var(--ink2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 13px; color: var(--ink2); }
+  .opts label { display: inline-flex; align-items: center; gap: 6px; }
+  .opts input[type=number] { width: 84px; }
+
+  main { flex: 1; overflow-y: auto; }
+  .thread { max-width: 860px; margin: 0 auto; padding: 18px 16px 8px; }
+  .empty { color: var(--muted); text-align: center; padding: 60px 10px; }
+  .empty b { color: var(--ink2); }
+  .msg { margin: 0 0 18px; }
+  .msg .who { font-size: 12px; color: var(--muted); margin-bottom: 4px; display: flex; gap: 8px; align-items: center; }
+  .msg .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user .body { background: var(--mine); border-radius: 12px; padding: 10px 14px; display: inline-block; max-width: 100%; }
+  .msg.user { text-align: right; }
+  .msg.user .who { justify-content: flex-end; }
+  .msg .imgs { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-bottom: 6px; }
+  .msg .imgs img { max-height: 140px; max-width: 220px; border-radius: 8px; border: 1px solid var(--border); }
+  .msg.err .body { color: var(--crit); }
+  details.think { margin: 0 0 8px; border-left: 3px solid var(--grid); padding: 2px 0 2px 10px; color: var(--ink2); font-size: 14px; }
+  details.think summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  details.think .body { margin-top: 6px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stats b { color: var(--ink2); font-weight: 600; }
+  .cursor::after { content: "▍"; animation: blink 1s steps(2) infinite; color: var(--muted); }
+  @keyframes blink { 50% { opacity: 0; } }
+  .waiting { color: var(--muted); font-size: 14px; }
+
+  footer { border-top: 1px solid var(--border); background: var(--surface); }
+  .composer { max-width: 860px; margin: 0 auto; padding: 10px 16px 14px; }
+  .attach { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .chip { position: relative; }
+  .chip img { height: 56px; border-radius: 6px; border: 1px solid var(--border); display: block; }
+  .chip button { position: absolute; top: -8px; right: -8px; width: 22px; height: 22px; padding: 0; border-radius: 50%; font-size: 12px; line-height: 1; }
+  .row { display: flex; gap: 8px; align-items: flex-end; }
+  textarea { flex: 1; resize: none; min-height: 44px; max-height: 220px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--page); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 16px; }
+  .hint.warn { color: var(--warn-text); }
+  .drop { outline: 2px dashed var(--s1); outline-offset: -6px; }
+  @media (prefers-reduced-motion: reduce) { .cursor::after { animation: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Local LLM Chat <span style="font-weight:400;color:var(--muted)">via proxy</span></h1>
+  <select id="model" aria-label="Model"></select>
+  <span class="tag" id="modelTag" hidden></span>
+  <div class="spacer"></div>
+  <button id="newChat" title="Start a new conversation">New chat</button>
+  <button id="themeBtn" aria-label="Theme">Theme: auto</button>
+  <div class="opts" style="flex-basis:100%">
+    <label><input type="checkbox" id="think" checked> Thinking</label>
+    <label>Max reply tokens <input type="number" id="maxTok" min="16" step="256" value="4096"></label>
+    <label>Temperature <input type="number" id="temp" min="0" max="2" step="0.1" placeholder="model's"></label>
+    <span id="loadState"></span>
+  </div>
+</header>
+
+<main id="scroller"><div class="thread" id="thread">
+  <div class="empty" id="empty"><b>Test your local models.</b><br>Each reply shows how long the first token took and how fast the model read your prompt and wrote its answer.<br>Attach, paste or drop an image to try a vision model.</div>
+</div></main>
+
+<footer><div class="composer">
+  <div class="attach" id="attach"></div>
+  <div class="row">
+    <button id="attachBtn" title="Attach image" aria-label="Attach image">＋ Image</button>
+    <input type="file" id="file" accept="image/*" multiple hidden>
+    <textarea id="input" rows="1" placeholder="Message the model (Enter to send, Shift+Enter for a new line)"></textarea>
+    <button class="primary" id="send">Send</button>
+  </div>
+  <div class="hint" id="hint" aria-live="polite"></div>
+</div></footer>
+
+<script>
+(function () {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+  const fmtS = ms => ms == null ? '–' : ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(ms < 10000 ? 2 : 1) + ' s';
+
+  // ---------------------------------------------------------------- theme
+  const themeBtn = $('#themeBtn');
+  function applyTheme(m) { if (m === 'light' || m === 'dark') document.documentElement.dataset.theme = m; else delete document.documentElement.dataset.theme; themeBtn.textContent = 'Theme: ' + (m === 'light' || m === 'dark' ? m : 'auto'); }
+  applyTheme(store('theme'));
+  themeBtn.addEventListener('click', () => { const c = store('theme'); const n = c === 'light' ? 'dark' : c === 'dark' ? 'auto' : 'light'; store('theme', n); applyTheme(n); });
+
+  // ---------------------------------------------------------------- models (from the proxy)
+  let MODELS = [], ST = null;
+  const sel = $('#model');
+  const mname = id => { const m = ST && ST.machines.find(x => x.id === id); return m ? m.name : id; };
+  async function loadModels() {
+    try {
+      ST = await fetch('/api/state').then(r => r.json());
+      const eff = ST.effective_default;
+      const effModel = eff ? ST.models.find(x => x.id === eff[0]) : null;
+      MODELS = [{ id: 'default', label: 'Default (automatic' + (eff ? ': ' + eff[0].split('/').pop() + ' on ' + mname(eff[1]) : '') + ')', vision: !!(effModel && effModel.vision) }]
+        .concat(Object.entries(ST.categories || {}).sort((a, b) => a[1].priority - b[1].priority).map(([n, c]) => {
+          const vm = (c.chain || []).map(id => ST.models.find(x => x.id === id)).filter(Boolean);
+          return { id: n, label: `Category: ${n} (${['interactive', 'high', 'normal', 'background'][c.priority] || c.priority})`, vision: vm.some(x => x.vision), category: c };
+        }))
+        .concat(ST.models.filter(x => x.enabled).map(x => ({ id: x.id, label: x.id + (x.vision ? '  · sees images' : ''), vision: x.vision, machines: x.machines })));
+      const keep = sel.value || store('proxyChatModel') || (ST.categories && ST.categories.chat ? 'chat' : 'default');
+      sel.textContent = '';
+      MODELS.forEach(x => { const o = el('option', null, x.label); o.value = x.id; sel.appendChild(o); });
+      sel.value = MODELS.some(x => x.id === keep) ? keep : 'default';
+      showModelState();
+    } catch (e) { hint('Cannot reach the proxy: ' + e.message, true); }
+  }
+  function current() { return MODELS.find(x => x.id === sel.value) || {}; }
+  function showModelState() {
+    const m = current(), tag = $('#modelTag'), st = $('#loadState');
+    tag.hidden = !m.id; tag.textContent = m.vision ? 'sees images' : 'text only';
+    if (!ST) { st.textContent = ''; return; }
+    if (m.category) {
+      const now = m.category.now || [];
+      st.textContent = now.length ? `→ ${now[0][0].split('/').pop()} on ${mname(now[0][1])}` + (now.length > 1 ? `  (then: ${now.slice(1).map(x => x[0].split('/').pop() + ' on ' + mname(x[1])).join(', ')})` : '') : 'no machine can serve this category right now';
+      st.style.color = now.length ? 'var(--good)' : 'var(--crit)';
+    } else if (m.id === 'default') {
+      const eff = ST.effective_default;
+      st.textContent = eff ? `→ ${eff[0].split('/').pop()} on ${mname(eff[1])}` + (ST.default_chain.length > 1 ? `  (fallbacks: ${ST.default_chain.slice(1).map(x => x.split('/').pop()).join(', ')})` : '') : 'no default model can be served right now';
+      st.style.color = eff ? 'var(--good)' : 'var(--crit)';
+    } else {
+      const ms = m.machines || [];
+      st.textContent = ms.length ? ms.map((x, i) => (x.online === false ? '○ ' : '● ') + x.name + (x.loaded ? ' (loaded)' : '') + (i === 0 ? ' [primary]' : '')).join('  →  ') : 'no machine has this model right now';
+      st.style.color = ms.some(x => x.online) ? 'var(--ink2)' : 'var(--crit)';
+    }
+    refreshAttachHint();
+  }
+  sel.addEventListener('change', () => { store('proxyChatModel', sel.value); showModelState(); });
+  setInterval(loadModels, 5000);
+
+  // ---------------------------------------------------------------- options
+  const think = $('#think'), maxTok = $('#maxTok'), temp = $('#temp');
+  if (store('chatThink') === '0') think.checked = false;
+  if (store('chatMaxTok')) maxTok.value = store('chatMaxTok');
+  think.addEventListener('change', () => store('chatThink', think.checked ? '1' : '0'));
+  maxTok.addEventListener('change', () => store('chatMaxTok', maxTok.value));
+
+  // ---------------------------------------------------------------- images
+  let pending = [];  // data URLs waiting to be sent
+  const attach = $('#attach'), fileIn = $('#file');
+  function hint(t, warn) { const h = $('#hint'); h.textContent = t || ''; h.classList.toggle('warn', !!warn); }
+  function refreshAttachHint() {
+    if (pending.length && !current().vision) hint('This model cannot read images. Pick a model marked "sees images", or remove the image.', true);
+    else if (pending.length) hint(pending.length + ' image' + (pending.length > 1 ? 's' : '') + ' attached. The first image request on a machine reloads its model with image support (~10–30 s).');
+    else hint('');
+  }
+  function renderAttach() {
+    attach.textContent = '';
+    pending.forEach((u, i) => { const c = el('div', 'chip'); const im = el('img'); im.src = u; im.alt = 'attached image ' + (i + 1); c.appendChild(im);
+      const x = el('button', null, '✕'); x.setAttribute('aria-label', 'Remove image'); x.addEventListener('click', () => { pending.splice(i, 1); renderAttach(); }); c.appendChild(x); attach.appendChild(c); });
+    refreshAttachHint();
+  }
+  function addFiles(files) {
+    Array.from(files || []).filter(f => f.type.startsWith('image/')).forEach(f => {
+      if (f.size > 20 * 1024 * 1024) { hint(f.name + ' is larger than 20 MB; skipped.', true); return; }
+      const r = new FileReader(); r.onload = () => { pending.push(r.result); renderAttach(); }; r.readAsDataURL(f);
+    });
+  }
+  $('#attachBtn').addEventListener('click', () => fileIn.click());
+  fileIn.addEventListener('change', () => { addFiles(fileIn.files); fileIn.value = ''; });
+  document.addEventListener('paste', e => { const fs = Array.from(e.clipboardData ? e.clipboardData.files : []); if (fs.length) { addFiles(fs); } });
+  const footer = document.querySelector('footer');
+  ['dragenter', 'dragover'].forEach(t => document.addEventListener(t, e => { if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) { e.preventDefault(); footer.classList.add('drop'); } }));
+  ['dragleave', 'drop'].forEach(t => document.addEventListener(t, e => { footer.classList.remove('drop'); }));
+  document.addEventListener('drop', e => { if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } });
+
+  // ---------------------------------------------------------------- conversation
+  let history = [];        // OpenAI messages sent to the model
+  let busy = false, ctrl = null;
+  const thread = $('#thread'), input = $('#input'), sendBtn = $('#send'), scroller = $('#scroller');
+  const atBottom = () => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+  function scrollDown(force) { if (force || atBottom()) scroller.scrollTop = scroller.scrollHeight; }
+
+  function addUser(text, imgs) {
+    $('#empty') && $('#empty').remove();
+    const m = el('div', 'msg user'); m.appendChild(el('div', 'who', 'You'));
+    if (imgs.length) { const g = el('div', 'imgs'); imgs.forEach(u => { const i = el('img'); i.src = u; i.alt = 'sent image'; g.appendChild(i); }); m.appendChild(g); }
+    if (text) m.appendChild(el('div', 'body', text));
+    thread.appendChild(m); scrollDown(true);
+  }
+  function addAssistant(model) {
+    const m = el('div', 'msg'); const who = el('div', 'who', model.split('/').pop()); m.appendChild(who);
+    const th = el('details', 'think'); th.hidden = true; const ts = el('summary', null, 'Thinking…'); th.appendChild(ts); const tb = el('div', 'body'); th.appendChild(tb); m.appendChild(th);
+    const wait = el('div', 'waiting', 'Waiting for the model…'); m.appendChild(wait);
+    const body = el('div', 'body cursor'); m.appendChild(body);
+    const stats = el('div', 'stats'); m.appendChild(stats);
+    thread.appendChild(m); scrollDown(true);
+    return { m, th, ts, tb, wait, body, stats };
+  }
+  function stat(box, label, value, title) { const s = el('span'); s.appendChild(document.createTextNode(label + ' ')); s.appendChild(el('b', null, value)); if (title) s.title = title; box.appendChild(s); }
+
+  async function send() {
+    if (busy) { if (ctrl) ctrl.abort(); return; }
+    const text = input.value.trim(), imgs = pending.slice(), model = sel.value;
+    if (!text && !imgs.length) return;
+    if (imgs.length && !current().vision) { refreshAttachHint(); return; }
+    const content = imgs.length ? [{ type: 'text', text: text || 'Describe this image.' }].concat(imgs.map(u => ({ type: 'image_url', image_url: { url: u } }))) : text;
+    history.push({ role: 'user', content });
+    addUser(text, imgs); input.value = ''; autosize(); pending = []; renderAttach();
+    const ui = addAssistant(model);
+    busy = true; sendBtn.textContent = 'Stop'; ctrl = new AbortController();
+
+    const body = { model, messages: history, stream: true, stream_options: { include_usage: true }, max_tokens: Number(maxTok.value) || 4096,
+                   chat_template_kwargs: { enable_thinking: think.checked }, enable_thinking: think.checked };
+    if (temp.value !== '') body.temperature = Number(temp.value);
+    let served = {};
+    const t0 = performance.now(); let tFirst = null, tThinkEnd = null, answer = '', reasoning = '', usage = null, chunks = 0, inThink = false, err = null;
+
+    const showThinking = () => { if (reasoning) { ui.th.hidden = false; ui.tb.textContent = reasoning; } };
+    const onText = (txt, isReasoning) => {
+      if (!txt) return;
+      if (tFirst == null) { tFirst = performance.now(); ui.wait.remove(); }
+      chunks++;
+      if (isReasoning) { reasoning += txt; showThinking(); scrollDown(); return; }
+      // models that put their thinking inside <think> ... </think> in the content
+      let s = txt;
+      while (s) {
+        if (inThink) { const i = s.indexOf('</think>'); if (i < 0) { reasoning += s; s = ''; } else { reasoning += s.slice(0, i); s = s.slice(i + 8); inThink = false; tThinkEnd = performance.now(); } }
+        else { const i = s.indexOf('<think>'); if (i < 0) { answer += s; s = ''; } else { answer += s.slice(0, i); s = s.slice(i + 7); inThink = true; } }
+      }
+      if (answer.trim() && tThinkEnd == null && reasoning) tThinkEnd = performance.now();
+      showThinking(); ui.body.textContent = answer.replace(/^\s+/, ''); scrollDown();
+    };
+
+    try {
+      const r = await fetch('/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Client': 'proxy-chat-page' }, body: JSON.stringify(body), signal: ctrl.signal });
+      served = { machine: r.headers.get('X-LocalLLM-Machine'), model: r.headers.get('X-LocalLLM-Model'), failovers: Number(r.headers.get('X-LocalLLM-Failovers') || 0) };
+      if (!r.ok) { let d = null; try { d = await r.json(); } catch (e) { } throw new Error((d && d.error && (d.error.message || d.error)) || ('HTTP ' + r.status)); }
+      const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read(); if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+          if (!line.startsWith('data:')) continue;
+          const data = line.slice(5).trim(); if (data === '[DONE]') continue;
+          let ev; try { ev = JSON.parse(data); } catch (e) { continue; }
+          if (ev.error) throw new Error(ev.error.message || JSON.stringify(ev.error));
+          if (ev.usage) usage = ev.usage;
+          (ev.choices || []).forEach(c => { const d = c.delta || {}; onText(d.reasoning || d.reasoning_content, true); onText(d.content, false); });
+        }
+      }
+    } catch (e) { err = e.name === 'AbortError' ? 'Stopped.' : e.message; }
+
+    const tEnd = performance.now();
+    busy = false; ctrl = null; sendBtn.textContent = 'Send';
+    ui.body.classList.remove('cursor'); if (ui.wait.isConnected) ui.wait.remove();
+    if (reasoning) { ui.ts.textContent = 'Thought for ' + fmtS((tThinkEnd || tEnd) - (tFirst || t0)); }
+    if (err && !answer && !reasoning) { ui.m.classList.add('err'); ui.body.textContent = err; history.pop(); return; }
+    if (err) ui.body.textContent = answer + '\n\n[' + err + ']';
+    history.push({ role: 'assistant', content: answer });
+
+    const outTok = usage ? usage.completion_tokens : chunks, inTok = usage ? usage.prompt_tokens : null;
+    const cached = usage && usage.prompt_tokens_details ? usage.prompt_tokens_details.cached_tokens : null;
+    const ttft = tFirst != null ? tFirst - t0 : null, gen = tFirst != null ? tEnd - tFirst : null;
+    if (served.machine) { stat(ui.stats, 'answered by', served.machine + ((model === 'default' || current().category) && served.model ? ' · ' + served.model.split('/').pop() : '') + (served.failovers ? ` (after ${served.failovers} failover${served.failovers > 1 ? 's' : ''})` : '')); if (served.model) ui.m.querySelector('.who').textContent = served.model.split('/').pop() + ' · ' + served.machine; }
+    stat(ui.stats, 'first token', fmtS(ttft), 'Time until the first token: queue wait, loading the model if needed, and reading the prompt');
+    if (inTok != null && ttft) stat(ui.stats, 'read', Math.round(Math.max(inTok - (cached || 0), 1) / (ttft / 1000)) + ' tok/s', `${inTok} prompt tokens` + (cached ? ` (${cached} from cache)` : ''));
+    if (outTok > 1 && gen) stat(ui.stats, 'write', ((outTok - 1) / (gen / 1000)).toFixed(1) + ' tok/s', 'Generation speed after the first token');
+    stat(ui.stats, 'tokens', (inTok != null ? inTok + ' in · ' : '') + outTok + ' out' + (usage ? '' : ' (est.)'));
+    stat(ui.stats, 'total', fmtS(tEnd - t0));
+    loadModels();
+  }
+
+  sendBtn.addEventListener('click', send);
+  function autosize() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 220) + 'px'; }
+  input.addEventListener('input', autosize);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+  $('#newChat').addEventListener('click', () => { if (busy && ctrl) ctrl.abort(); history = []; thread.textContent = ''; const e = el('div', 'empty'); e.id = 'empty'; e.textContent = 'New conversation.'; thread.appendChild(e); input.focus(); });
+
+  loadModels(); input.focus();
+})();
+</script>
+</body>
+</html>

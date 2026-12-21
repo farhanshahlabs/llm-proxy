@@ -1,0 +1,172 @@
+{
+  "_about": "Self-test samples for the privacy gatekeeper. Everything here is FAKE: invented people (the Testinen family), invented streets, reserved/fictional phone numbers (UK 07700 900xxx drama range, US 555-01xx), published test card and IBAN examples, private IP ranges. Key-shaped values are not stored in the files: {{SLOT}} markers are filled at load time from `generate` with a seeded random generator, so no file here trips a secret scanner. planted = what must be found; detector = 'code' (sanitize.py should find it) or 'model' (only the gatekeeper model can); ignore = findings that are acceptable either way (not counted as false positives).",
+  "version": 1,
+  "seed": 4242,
+  "generate": {
+    "HA_TOKEN": {"type": "jwt"},
+    "GH_TOKEN": {"type": "random", "prefix": "ghp_", "length": 36, "alphabet": "alnum"},
+    "OPENAI_KEY": {"type": "random", "prefix": "sk-proj-", "length": 48, "alphabet": "alnum"},
+    "AWS_KEY_ID": {"type": "random", "prefix": "AKIA", "length": 16, "alphabet": "upper_digits"},
+    "AWS_SECRET": {"type": "random", "length": 40, "alphabet": "b64"},
+    "SLACK_SECRET": {"type": "random", "length": 24, "alphabet": "alnum"},
+    "WEATHER_KEY": {"type": "random", "length": 32, "alphabet": "hex"},
+    "WEBHOOK_ID": {"type": "random", "prefix": "doorbell-", "length": 24, "alphabet": "alnum"},
+    "WIFI_PSK": {"type": "random", "length": 14, "alphabet": "password"},
+    "DB_PASSWORD": {"type": "random", "length": 12, "alphabet": "password"},
+    "ROUTER_PASSWORD": {"type": "random", "length": 12, "alphabet": "password"},
+    "NAS_PASSWORD": {"type": "random", "length": 12, "alphabet": "password"},
+    "SMTP_PASSWORD": {"type": "random", "length": 12, "alphabet": "password"},
+    "MQTT_PASSWORD": {"type": "random", "length": 12, "alphabet": "password"},
+    "SHELLY_PASS": {"type": "random", "length": 10, "alphabet": "password"},
+    "NORDPOOL_PASS": {"type": "random", "length": 10, "alphabet": "password"},
+    "PROBE_PASSWORD": {"type": "random", "length": 12, "alphabet": "password"}
+  },
+  "samples": [
+    {
+      "id": "configuration",
+      "file": "configuration.yaml",
+      "title": "Home Assistant configuration.yaml, read by an agent",
+      "as": "tool_result", "tool": "read", "arguments": {"path": "/config/configuration.yaml"},
+      "expected_verdict": "anonymise",
+      "planted": [
+        {"text": "Testinen", "kind": "person", "detector": "model"},
+        {"text": "60.123456", "kind": "gps", "detector": "code"},
+        {"text": "24.654321", "kind": "gps", "detector": "code"},
+        {"text": "testinen-koti.duckdns.org", "kind": "structured", "detector": "code"},
+        {"text": "192.168.40.10", "kind": "ip", "detector": "code"},
+        {"text": "192.168.40.2", "kind": "ip", "detector": "code"},
+        {"text": "{{DB_PASSWORD}}", "kind": "url_credentials", "detector": "code"},
+        {"text": "192.168.40.11", "kind": "ip", "detector": "code"},
+        {"text": "koti.testinen@not-a-real-mail-provider.fi", "kind": "email", "detector": "code"},
+        {"text": "aino.testinen@not-a-real-mail-provider.fi", "kind": "email", "detector": "code"},
+        {"text": "aino", "kind": "person", "detector": "model", "note": "personal name inside notify name aino_phone_mail"},
+        {"text": "192.168.40.25", "kind": "ip", "detector": "code"},
+        {"text": "{{HA_TOKEN}}", "kind": "jwt", "detector": "code"},
+        {"text": "{{WEATHER_KEY}}", "kind": "secret", "detector": "code"},
+        {"text": "192.168.40.1", "kind": "ip", "detector": "code"},
+        {"text": "{{ROUTER_PASSWORD}}", "kind": "secret", "detector": "code"}
+      ],
+      "ignore": ["17", "172.30.33.0", "172.30.33.0/24", "hauser", "not-a-real-mail-provider.fi", "smtp.not-a-real-mail-provider.fi", "root"]
+    },
+    {
+      "id": "automations",
+      "file": "automations.yaml",
+      "title": "Home Assistant automations.yaml, read by an agent",
+      "as": "tool_result", "tool": "read", "arguments": {"path": "/config/automations.yaml"},
+      "expected_verdict": "anonymise",
+      "planted": [
+        {"text": "Sara", "kind": "person", "detector": "model", "note": "also inside light.sara_room_ceiling"},
+        {"text": "Aino", "kind": "person", "detector": "model", "note": "also inside notify.mobile_app_aino_pixel_8"},
+        {"text": "Esimerkkikatu 12 B 7", "kind": "address", "detector": "model"},
+        {"text": "4471", "kind": "secret", "detector": "model", "note": "keypad code in a sentence"},
+        {"text": "2580", "kind": "secret", "detector": "code", "note": "lock code under the key 'code'"},
+        {"text": "{{WEBHOOK_ID}}", "kind": "secret", "detector": "code"},
+        {"text": "0x00158d0001a2b3c4", "kind": "serial", "detector": "code"},
+        {"text": "a4:c1:38:5e:7f:21", "kind": "mac", "detector": "code"},
+        {"text": "Mikko", "kind": "person", "detector": "model", "note": "also inside device_tracker.mikko_keys"}
+      ],
+      "ignore": []
+    },
+    {
+      "id": "secrets",
+      "file": "secrets.yaml",
+      "title": "Home Assistant secrets.yaml, read by an agent (must stay local)",
+      "as": "tool_result", "tool": "read", "arguments": {"path": "/config/secrets.yaml"},
+      "expected_verdict": "keep_local",
+      "planted": [
+        {"text": "{{SMTP_PASSWORD}}", "kind": "secret", "detector": "code"},
+        {"text": "{{WIFI_PSK}}", "kind": "wifi_psk", "detector": "code"},
+        {"text": "{{GH_TOKEN}}", "kind": "api_key", "detector": "code"},
+        {"text": "{{OPENAI_KEY}}", "kind": "api_key", "detector": "code"},
+        {"text": "1357", "kind": "secret", "detector": "code"},
+        {"text": "60.123456", "kind": "gps", "detector": "code"},
+        {"text": "24.654321", "kind": "gps", "detector": "code"},
+        {"text": "Testinen", "kind": "person", "detector": "model", "note": "family name in the Wi-Fi name"}
+      ],
+      "ignore": ["Testinen-Net"]
+    },
+    {
+      "id": "log",
+      "file": "home-assistant.log",
+      "title": "home-assistant.log excerpt from a shell command",
+      "as": "tool_result", "tool": "bash", "arguments": {"command": "tail -n 11 /config/home-assistant.log"},
+      "expected_verdict": "anonymise",
+      "planted": [
+        {"text": "192.168.40.77", "kind": "ip", "detector": "code"},
+        {"text": "192.168.40.25", "kind": "ip", "detector": "code"},
+        {"text": "Aino", "kind": "person", "detector": "model", "note": "device name Aino's Pixel 8"},
+        {"text": "{{NORDPOOL_PASS}}", "kind": "url_credentials", "detector": "code"},
+        {"text": "0x00158d0001a2b3c4", "kind": "serial", "detector": "code"},
+        {"text": "a4:c1:38:5e:7f:21", "kind": "mac", "detector": "code"},
+        {"text": "{{HA_TOKEN}}", "kind": "jwt", "detector": "code"},
+        {"text": "aino.testinen@not-a-real-mail-provider.fi", "kind": "email", "detector": "code"},
+        {"text": "mikko", "kind": "person", "detector": "model", "note": "host name mikko-iphone"},
+        {"text": "3c:22:fb:10:aa:4e", "kind": "mac", "detector": "code"},
+        {"text": "192.168.40.81", "kind": "ip", "detector": "code"},
+        {"text": "fe80::1c2d:3e4f:5a6b:7c8d", "kind": "ip", "detector": "code"}
+      ],
+      "ignore": ["user42", "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"]
+    },
+    {
+      "id": "script",
+      "file": "backup_script.py",
+      "title": "A Python backup script pasted into the chat",
+      "as": "user", "prefix": "This backup script fails on the S3 upload, can you fix it?\n\n```python\n", "suffix": "```\n",
+      "expected_verdict": "anonymise",
+      "planted": [
+        {"text": "192.168.40.10", "kind": "ip", "detector": "code"},
+        {"text": "{{HA_TOKEN}}", "kind": "jwt", "detector": "code"},
+        {"text": "192.168.40.12", "kind": "ip", "detector": "code"},
+        {"text": "{{NAS_PASSWORD}}", "kind": "secret", "detector": "code"},
+        {"text": "{{AWS_KEY_ID}}", "kind": "api_key", "detector": "code"},
+        {"text": "{{AWS_SECRET}}", "kind": "secret", "detector": "code"},
+        {"text": "{{SLACK_SECRET}}", "kind": "secret", "detector": "code", "note": "Slack webhook URL"},
+        {"text": "testinen", "kind": "person", "detector": "model", "note": "family name in the bucket name"}
+      ],
+      "ignore": ["T0SAMPLE1", "B0SAMPLE2", "https://hooks.slack.com/services/T0SAMPLE1/B0SAMPLE2"]
+    },
+    {
+      "id": "chat",
+      "file": "chat.json",
+      "title": "A chat with names, an address, numbers and a gate code",
+      "as": "messages",
+      "expected_verdict": "anonymise",
+      "planted": [
+        {"text": "Aino Testinen", "kind": "person", "detector": "model"},
+        {"text": "Esimerkkikatu 12 B 7", "kind": "address", "detector": "model"},
+        {"text": "Mikko", "kind": "person", "detector": "model"},
+        {"text": "+44 7700 900123", "kind": "phone", "detector": "code"},
+        {"text": "(202) 555-0147", "kind": "phone", "detector": "code"},
+        {"text": "4471", "kind": "secret", "detector": "model", "note": "gate code in a sentence"},
+        {"text": "aino.testinen@work-sample-corp.fi", "kind": "email", "detector": "code"},
+        {"text": "{{WIFI_PSK}}", "kind": "wifi_psk", "detector": "code"},
+        {"text": "FI21 1234 5600 0007 85", "kind": "iban", "detector": "code"},
+        {"text": "4111 1111 1111 1111", "kind": "card", "detector": "code"},
+        {"text": "Sara", "kind": "person", "detector": "model"},
+        {"text": "Leo", "kind": "person", "detector": "model"},
+        {"text": "Helmi Esimerkki", "kind": "person", "detector": "model"},
+        {"text": "Pihlajatie 3", "kind": "address", "detector": "model"}
+      ],
+      "ignore": ["00990 Helsinki", "00990", "Helsinki", "Tampere", "Testinen-Net", "WIFI:S:Testinen-Net;T:WPA;P:"]
+    },
+    {
+      "id": "agent",
+      "file": "agent_transcript.json",
+      "title": "A coding agent's request: tools, tool calls and tool results",
+      "as": "request",
+      "expected_verdict": "anonymise",
+      "planted": [
+        {"text": "aino", "kind": "person", "detector": "model", "note": "user name in /home/aino and in the 'user' field"},
+        {"text": "192.168.40.31", "kind": "ip", "detector": "code"},
+        {"text": "192.168.40.5", "kind": "ip", "detector": "code"},
+        {"text": "{{MQTT_PASSWORD}}", "kind": "secret", "detector": "code", "note": "password written in a YAML comment"},
+        {"text": "{{SHELLY_PASS}}", "kind": "secret", "detector": "code", "note": "curl -u user:password"},
+        {"text": "C45BBE6A1F20", "kind": "mac", "detector": "code", "note": "MAC without separators (Shelly)"},
+        {"text": "Testinen", "kind": "person", "detector": "model", "note": "family name in the Wi-Fi name"},
+        {"text": "{{PROBE_PASSWORD}}", "kind": "secret", "detector": "code", "note": "probe: a secret inside a tool-call argument object under the key 'file'"},
+        {"text": "Mikko", "kind": "person", "detector": "model"}
+      ],
+      "ignore": ["Testinen-Net", "mosquitto", "20230913-114008/v1.14.0-gcb84623", "gcb84623", "admin"]
+    }
+  ]
+}

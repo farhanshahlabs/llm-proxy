@@ -1,0 +1,200 @@
+{
+  "_source": "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json",
+  "_updated": "2026-12-20",
+  "_note": "USD per 1M tokens. 'cached_in' = cache read, 'cache_write' = prompt-cache write (Anthropic: 5-minute TTL; null = billed as normal input), 'reasoning' = null means reasoning tokens are billed as output. 'above' = long-context prices that apply to the whole request when the prompt has more than 'tokens' input tokens. 'provider_price' = a different price at that provider. Prices are LiteLLM's (each model's 'price_source' is the page LiteLLM took them from). Model ids and prices change: check the providers' pages.",
+  "models": {
+    "claude-opus-5-5": {
+      "providers": {
+        "anthropic": "claude-opus-5-5"
+      },
+      "context": 1000000,
+      "max_output": 128000,
+      "vision": true,
+      "reasoning": true,
+      "price": {
+        "in": 4.0,
+        "cached_in": 0.2,
+        "cache_write": 5.0,
+        "out": 20.0,
+        "reasoning": null
+      },
+      "price_source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    "claude-sonnet-5-5": {
+      "providers": {
+        "anthropic": "claude-sonnet-5-5"
+      },
+      "context": 1000000,
+      "max_output": 128000,
+      "vision": true,
+      "reasoning": true,
+      "price": {
+        "in": 2.0,
+        "cached_in": 0.1,
+        "cache_write": 2.5,
+        "out": 10.0,
+        "reasoning": null
+      },
+      "price_source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    "claude-haiku-5-5": {
+      "providers": {
+        "anthropic": "claude-haiku-5-5"
+      },
+      "context": 1000000,
+      "max_output": 128000,
+      "vision": true,
+      "reasoning": true,
+      "price": {
+        "in": 0.1,
+        "cached_in": 0.01,
+        "cache_write": 0.125,
+        "out": 0.5,
+        "reasoning": null,
+        "above": {
+          "tokens": 100000,
+          "in": 0.5,
+          "cached_in": 0.05,
+          "cache_write": 0.625,
+          "out": 2.5
+        }
+      },
+      "price_source": "https://platform.claude.com/docs/en/models/haiku-5-5/overview"
+    },
+    "claude-fable-5-2": {
+      "providers": {
+        "anthropic": "claude-fable-5-2",
+        "openrouter": "anthropic/claude-fable-5.2"
+      },
+      "context": 1000000,
+      "max_output": 128000,
+      "vision": true,
+      "reasoning": true,
+      "price": {
+        "in": 8.0,
+        "cached_in": 0.2,
+        "cache_write": 10.0,
+        "out": 40.0,
+        "reasoning": null
+      },
+      "price_source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    "gpt-6.3-astra": {
+      "providers": {
+        "openai": "gpt-6.3-astra"
+      },
+      "context": 922000,
+      "max_output": 128000,
+      "vision": true,
+      "reasoning": true,
+      "price": {
+        "in": 8.0,
+        "cached_in": 0.4,
+        "cache_write": 10.0,
+        "out": 40.0,
+        "reasoning": null,
+        "above": {
+          "tokens": 272000,
+          "in": 16.0,
+          "cached_in": 0.8,
+          "cache_write": 20.0,
+          "out": 60.0
+        }
+      },
+      "price_source": "https://developers.openai.com/api/docs/pricing"
+    },
+    "gpt-6.2-sol": {
+      "providers": {
+        "openai": "gpt-6.2-sol",
+        "openrouter": "openai/gpt-6.2-sol"
+      },
+      "context": 922000,
+      "max_output": 128000,
+      "vision": true,
+      "reasoning": true,
+      "price": {
+        "in": 2.0,
+        "cached_in": 0.1,
+        "cache_write": 2.5,
+        "out": 10.0,
+        "reasoning": null,
+        "above": {
+          "tokens": 272000,
+          "in": 4.0,
+          "cached_in": 0.2,
+          "cache_write": 5.0,
+          "out": 15.0
+        }
+      },
+      "price_source": "https://developers.openai.com/api/docs/pricing"
+    },
+    "gpt-6-luna": {
+      "providers": {
+        "openai": "gpt-6-luna"
+      },
+      "context": 922000,
+      "max_output": 128000,
+      "vision": true,
+      "reasoning": true,
+      "price": {
+        "in": 0.1,
+        "cached_in": 0.01,
+        "cache_write": 0.125,
+        "out": 0.5,
+        "reasoning": null,
+        "above": {
+          "tokens": 272000,
+          "in": 0.2,
+          "cached_in": 0.02,
+          "cache_write": 0.25,
+          "out": 0.75
+        }
+      },
+      "price_source": "https://developers.openai.com/api/docs/pricing"
+    },
+    "deepseek-v4-pro": {
+      "providers": {
+        "deepseek": "deepseek-v4-pro",
+        "openrouter": "deepseek/deepseek-v4-pro"
+      },
+      "context": 1000000,
+      "max_output": 393216,
+      "vision": false,
+      "reasoning": true,
+      "price": {
+        "in": 1.32,
+        "cached_in": 0.044,
+        "cache_write": 0.0,
+        "out": 3.96,
+        "reasoning": null
+      },
+      "provider_price": {
+        "openrouter": {
+          "in": 0.9,
+          "cached_in": 0.2,
+          "cache_write": null,
+          "out": 1.5,
+          "reasoning": null
+        }
+      },
+      "price_source": "https://api-docs.deepseek.com/quick_start/pricing"
+    },
+    "deepseek-flash": {
+      "providers": {
+        "deepseek": "deepseek-flash"
+      },
+      "context": 1000000,
+      "max_output": 393216,
+      "vision": true,
+      "reasoning": true,
+      "price": {
+        "in": 0.3,
+        "cached_in": 0.006,
+        "cache_write": 0.0,
+        "out": 1.2,
+        "reasoning": null
+      },
+      "price_source": "https://api-docs.deepseek.com/quick_start/pricing"
+    }
+  }
+}

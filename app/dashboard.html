@@ -1,0 +1,941 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local LLM Proxy</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
+    --grid: #e1e0d9; --border: rgba(11,11,11,.10); --wash: rgba(11,11,11,.04);
+    --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+    --seq: #2a78d6; --other: #a9a8a1;
+    --good: #0ca30c; --good-text: #006300; --warn: #fab219; --warn-text: #8a5a00; --crit: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+      --grid: #2c2c2a; --border: rgba(255,255,255,.10); --wash: rgba(255,255,255,.05);
+      --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
+      --seq: #3987e5; --other: #5d5c58;
+      --good-text: #0ca30c; --warn-text: #fab219;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --border: rgba(255,255,255,.10); --wash: rgba(255,255,255,.05);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
+    --seq: #3987e5; --other: #5d5c58;
+    --good-text: #0ca30c; --warn-text: #fab219;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x: hidden; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 20px 16px 48px; }
+  button, select, input { font: inherit; color: var(--ink); }
+  button { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 11px; cursor: pointer; }
+  button:hover { background: var(--wash); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.small { padding: 2px 8px; font-size: 12px; }
+  button.danger:hover { border-color: var(--crit); }
+  :focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+  input, select { background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 5px 9px; max-width: 100%; }
+  input[type=number] { width: 90px; }
+  a { color: var(--s1); }
+  a.btn { text-decoration: none; color: #fff; background: var(--s1); border-radius: 8px; padding: 6px 14px; font-weight: 600; }
+  a.navbtn { text-decoration: none; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 11px; }
+  a.navbtn:hover { background: var(--wash); }
+  .tag.cloud { color: var(--s1); border-color: var(--s1); }
+  .mkey { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; justify-content: flex-end; font-size: 12px; color: var(--ink2); }
+  .mkey input[type=password] { width: 170px; }
+  .mkey label { display: flex; gap: 4px; align-items: center; }
+  .muted { color: var(--muted); } .ink2 { color: var(--ink2); } .num { font-variant-numeric: tabular-nums; }
+  code { font-size: 12px; background: var(--wash); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 16px; }
+  .top h1 { font-size: 18px; font-weight: 600; margin: 0; }
+  .top .spacer { flex: 1; }
+  .seg { display: inline-flex; background: var(--wash); border-radius: 8px; padding: 2px; flex-wrap: wrap; }
+  .seg button { border: 0; background: transparent; padding: 4px 10px; border-radius: 6px; color: var(--ink2); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--border); font-weight: 600; }
+  .updated { font-size: 12px; color: var(--muted); }
+
+  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .c12 { grid-column: span 12; } .c8 { grid-column: span 8; } .c7 { grid-column: span 7; } .c6 { grid-column: span 6; } .c5 { grid-column: span 5; } .c4 { grid-column: span 4; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; min-width: 0; }
+  .card h2 { font-size: 13px; font-weight: 600; margin: 0 0 2px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .card h2 .spacer { flex: 1; }
+  .card .sub { font-size: 12px; color: var(--muted); margin: 0 0 12px; }
+  .banner { border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; border: 1px solid var(--crit); display: none; }
+  .banner.show { display: block; }
+  details.card > summary { cursor: pointer; font-size: 13px; font-weight: 600; list-style: none; }
+  details.card > summary::-webkit-details-marker { display: none; }
+  details.card > summary::before { content: "▸ "; color: var(--muted); }
+  details.card[open] > summary::before { content: "▾ "; }
+
+  .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+  .tile .label { font-size: 12px; color: var(--ink2); }
+  .tile .value { font-size: 24px; font-weight: 600; letter-spacing: -.02em; margin: 2px 0; overflow-wrap: anywhere; }
+  .tile .value small { font-size: 13px; font-weight: 500; color: var(--ink2); margin-left: 3px; }
+  .tile .sub { font-size: 12px; color: var(--muted); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; white-space: nowrap; }
+  td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.off td:not(:last-child) { opacity: .5; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--muted); flex: none; }
+  .dot.on { background: var(--good); } .dot.off { background: var(--crit); } .dot.wait { background: var(--warn); }
+  .tag { display: inline-block; font-size: 11px; color: var(--ink2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; margin: 1px 0 1px 4px; white-space: nowrap; }
+  .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .wrapname { overflow-wrap: anywhere; }
+
+  /* Tables become stacked cards on narrow screens: each cell gets its column name as a label. */
+  @media (max-width: 720px) {
+    table.rt thead { display: none; }
+    table.rt, table.rt tbody, table.rt tr, table.rt td { display: block; width: 100%; }
+    table.rt tr { border: 1px solid var(--grid); border-radius: 10px; padding: 6px 10px; margin-bottom: 10px; background: var(--page); }
+    table.rt td { border: 0; padding: 4px 0; text-align: left !important; display: flex; gap: 10px; justify-content: space-between; align-items: baseline; }
+    table.rt td::before { content: attr(data-label); color: var(--muted); font-size: 12px; flex: none; max-width: 40%; }
+    table.rt td[data-label=""]::before { content: none; }
+    table.rt td > * { min-width: 0; }
+    table.rt td.first { font-weight: 600; display: block; }
+    table.rt td.first::before { content: none; }
+    table.rt .acts { justify-content: flex-start; }
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tile .value { font-size: 20px; }
+  }
+
+  .chain { list-style: none; margin: 0; padding: 0; }
+  .chain li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--grid); }
+  .chain .rank { width: 26px; height: 26px; border-radius: 50%; background: var(--wash); display: grid; place-items: center; font-weight: 600; font-size: 12px; flex: none; }
+  .chain select { flex: 1; min-width: 0; }
+  .effective { font-size: 13px; margin-top: 10px; }
+  .order { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 4px 2px 10px; background: var(--page); font-size: 12px; max-width: 100%; }
+  .chip > span:last-of-type { overflow: hidden; text-overflow: ellipsis; }
+  .chip .n { font-weight: 600; color: var(--muted); margin-right: 2px; }
+  .chip button { border: 0; background: transparent; padding: 0 4px; font-size: 12px; color: var(--ink2); }
+  .arrow { color: var(--muted); font-size: 11px; }
+
+  .bars .row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) auto; gap: 10px; align-items: center; padding: 5px 0; font-size: 13px; }
+  .bars .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bars .bar { height: 10px; border-radius: 0 4px 4px 0; background: var(--seq); }
+
+  .chart { position: relative; width: 100%; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart .gl { stroke: var(--grid); stroke-width: 1; }
+  .chart .ax { fill: var(--muted); font-size: 11px; }
+  .chart .hit { fill: transparent; }
+  .chart .hit:hover, .chart .hit.on { fill: var(--wash); }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); min-width: 150px; z-index: 5; display: none; }
+  .tip .tt { color: var(--muted); margin-bottom: 4px; }
+  .tip .ti { display: flex; justify-content: space-between; gap: 12px; }
+  .tip .ti span:first-child::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: var(--c); }
+  .tip .tot { border-top: 1px solid var(--grid); margin-top: 4px; padding-top: 4px; font-weight: 600; display: flex; justify-content: space-between; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink2); margin: 2px 0 6px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; background: var(--c); vertical-align: -1px; }
+  .ctl { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--ink2); }
+  .hero { font-size: 32px; font-weight: 600; letter-spacing: -.02em; }
+  .hero small { font-size: 14px; color: var(--ink2); font-weight: 500; }
+
+  .events { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; }
+  .events li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--grid); }
+  .events .t { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .empty { color: var(--muted); padding: 14px 0; text-align: center; }
+  .addform { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+  body.ro .card button:not([data-m]), body.ro .addform, body.ro .formgrid, body.ro .admin-only { display: none !important; }
+  .authbar { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--ink2); }
+  .authbar input { width: 170px; }
+  .newkey { margin-top: 10px; padding: 10px; border: 1px dashed var(--border); border-radius: 8px; font-size: 13px; word-break: break-all; }
+  .newkey code { font-size: 14px; user-select: all; }
+  .addform label { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink2); }
+  .msg { font-size: 12px; min-height: 16px; margin-top: 6px; color: var(--crit); }
+  .msg.ok { color: var(--good-text); }
+  .pill { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; background: var(--wash); color: var(--ink2); white-space: nowrap; }
+  .pill.p0 { color: var(--crit); } .pill.p1 { color: var(--warn-text); } .pill.p3 { color: var(--muted); }
+  .formgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+  .formgrid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink2); }
+  .formgrid label.chk { flex-direction: row; align-items: center; }
+
+  @media (max-width: 1000px) { .c8, .c7, .c6, .c5, .c4 { grid-column: span 12; } .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Local LLM Proxy <span class="muted" id="pname" style="font-weight:400"></span></h1>
+    <span class="updated" id="updated">loading…</span>
+    <div class="spacer"></div>
+    <div class="seg" role="group" aria-label="Time range" id="rangeSeg">
+      <button data-range="1h">1h</button><button data-range="6h">6h</button><button data-range="24h">24h</button><button data-range="7d">7d</button><button data-range="30d">30d</button><button data-range="all">All time</button>
+    </div>
+    <div class="authbar" id="authbar"></div>
+    <button id="themeBtn">Theme: auto</button>
+    <a class="navbtn" href="/settings">Settings</a>
+    <a class="btn" href="/chat">Open chat</a>
+  </div>
+  <div class="banner" id="banner" role="alert"></div>
+
+  <section class="tiles" id="tiles"></section>
+
+  <section class="grid">
+    <div class="card c12">
+      <h2>Live queue <span class="spacer"></span><span class="muted" id="qSummary" style="font-weight:400"></span></h2>
+      <p class="sub">What is running and waiting right now, most urgent first. Background work only starts on a machine that has been idle for a while.</p>
+      <div id="queue"></div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card c12">
+      <h2>Load over time</h2>
+      <p class="sub">How much work the machines did per time bucket. Hover a column for numbers.</p>
+      <div class="ctl">
+        <span>Show</span>
+        <div class="seg" role="group" aria-label="Measure" id="measureSeg">
+          <button data-m="tokens">Tokens</button><button data-m="requests">Requests</button><button data-m="busy">Busy time</button><button data-m="cost">Cost</button>
+        </div>
+        <span>split by</span>
+        <select id="groupSel" aria-label="Split by">
+          <option value="tag">client tag</option><option value="category">category</option><option value="model">model</option>
+          <option value="backend">machine</option><option value="priority">priority</option>
+        </select>
+      </div>
+      <div class="legend" id="loadLegend"></div>
+      <div class="chart" id="loadChart" role="img" aria-label="Load over time"></div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card c5">
+      <h2>What it would have cost</h2>
+      <p class="sub">The same tokens priced at the cloud model you mapped to each local model.</p>
+      <div class="hero num" id="costHero">–</div>
+      <div class="muted" id="costSub" style="font-size:12px;margin-bottom:10px"></div>
+      <div id="compare"></div>
+    </div>
+    <div class="card c7">
+      <h2>Local model → cloud price</h2>
+      <p class="sub">Pick the cloud model each local model stands in for. Prices are $ per 1M tokens; the defaults are 2025 list prices, so check and edit them.</p>
+      <table class="rt"><thead><tr><th>Local model</th><th>Priced as</th><th class="r">Cost ($)</th></tr></thead><tbody id="pricing"></tbody></table>
+      <details style="margin-top:12px">
+        <summary class="ink2" style="cursor:pointer;font-size:13px">Price list and comparison</summary>
+        <table class="rt" style="margin-top:8px"><thead><tr><th>Cloud model</th><th class="r">Input $/1M</th><th class="r">Output $/1M</th><th>Compare</th><th></th></tr></thead><tbody id="priceList"></tbody></table>
+        <div class="addform">
+          <input id="plName" placeholder="cloud model name" aria-label="Cloud model name" style="flex:1;min-width:160px">
+          <input id="plIn" type="number" step="0.01" min="0" placeholder="in $/1M" aria-label="Input price">
+          <input id="plOut" type="number" step="0.01" min="0" placeholder="out $/1M" aria-label="Output price">
+          <button id="plAdd">Add / update</button>
+        </div>
+        <div class="msg" id="plMsg" aria-live="polite"></div>
+      </details>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card c12">
+      <h2>Machines</h2>
+      <p class="sub">Servers this proxy routes to, checked every few seconds. "At once" is how many requests the proxy sends a machine at the same time (auto: 1 for a model with a speculative-decoding drafter, else 2).</p>
+      <table class="rt"><thead><tr><th>Machine</th><th>Status</th><th>Loaded</th><th class="r">Speed</th><th>At once</th><th class="r">Ping</th><th></th></tr></thead><tbody id="mBody"></tbody></table>
+      <div class="addform">
+        <input id="mName" placeholder="name, e.g. M5 Pro" aria-label="Machine name" style="width:160px">
+        <input id="mUrl" placeholder="http://m5-pro.local:8080" aria-label="Machine URL" style="flex:1;min-width:200px">
+        <button id="mAdd">Add machine</button>
+      </div>
+      <div class="msg" id="mMsg" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card c12">
+      <h2>Categories</h2>
+      <p class="sub">Apps ask for a category as the model name (e.g. <code>"model": "chat"</code>). Each category tries its models in order, with a priority: <b>interactive</b> first, then <b>high</b>, <b>normal</b>, and <b>background</b> (only while the machine is idle). An <code>X-Priority</code> header overrides it.</p>
+      <table class="rt"><thead><tr><th>Category</th><th>Models (in order)</th><th>Priority</th><th>Right now</th><th></th></tr></thead><tbody id="cats"></tbody></table>
+      <div id="catForm" class="card" style="margin-top:12px;background:var(--page)">
+        <h2 id="catFormTitle">Add a category</h2>
+        <div class="formgrid" style="margin-top:8px">
+          <label>Name<input id="cName" placeholder="e.g. nightly" maxlength="32"></label>
+          <label>Priority<select id="cPrio"><option value="interactive">interactive</option><option value="high">high</option><option value="normal" selected>normal</option><option value="background">background</option></select></label>
+          <label>Description<input id="cDesc" placeholder="what it's for"></label>
+          <label>May unload the running model on<span id="cSwitch" class="order" style="gap:10px"></span></label>
+        </div>
+        <ol class="chain" id="cModels" style="margin-top:10px"></ol>
+        <div class="addform"><button id="cAddModel">Add a model</button><button id="cSave">Save category</button><button id="cCancel">Clear</button></div>
+        <div class="msg" id="cMsg" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card c4">
+      <h2>Default models</h2>
+      <p class="sub">For requests that don't name a model (or use "default"). The first one with a reachable machine answers.</p>
+      <ol class="chain" id="chain"></ol>
+      <div class="addform"><button id="chainAdd">Add a fallback</button><button id="chainSave">Save</button></div>
+      <div class="effective" id="effective"></div>
+      <div class="msg" id="chainMsg" aria-live="polite"></div>
+    </div>
+    <div class="card c8">
+      <h2>Models and machine order</h2>
+      <p class="sub">A request goes to the model's first machine that can answer; if it is offline, busy or can't switch models now, it goes to the next one. "resident" = a small model always loaded beside the main one.</p>
+      <table class="rt"><thead><tr><th>Model</th><th>Machine order (primary → fallbacks)</th><th></th></tr></thead><tbody id="routes"></tbody></table>
+      <div class="msg" id="rMsg" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card c4"><h2>By client tag</h2><p class="sub">Requests · tokens · time on the machines</p><div class="bars" id="byTag"></div></div>
+    <div class="card c4"><h2>By category</h2><p class="sub">Requests · tokens · median wait</p><div class="bars" id="byCat"></div></div>
+    <div class="card c4"><h2>By caller IP</h2><p class="sub">Real address (X-Forwarded-For when behind Docker or a reverse proxy)</p><div class="bars" id="byClient"></div></div>
+  </section>
+  <section class="grid">
+    <div class="card c6"><h2>By machine</h2><p class="sub">Served / total requests · median time</p><div class="bars" id="byMachine"></div></div>
+    <div class="card c6"><h2>By model</h2><p class="sub">Served / total requests · median time</p><div class="bars" id="byModel"></div></div>
+  </section>
+
+  <section class="grid">
+    <div class="card c7">
+      <h2>API keys</h2>
+      <p class="sub" id="keysSub"></p>
+      <h3 style="font-size:13px;margin:4px 0 6px">Waiting for approval</h3>
+      <table class="rt"><thead><tr><th>Name</th><th>Kind</th><th class="r">Asks</th><th class="r">Requests</th><th>Last seen</th><th></th></tr></thead><tbody id="keysPending"></tbody></table>
+      <h3 style="font-size:13px;margin:14px 0 6px">Approved</h3>
+      <table class="rt"><thead><tr><th>Name</th><th>Kind</th><th class="r">Weight</th><th class="r">Requests</th><th>Last used</th><th></th></tr></thead><tbody id="keysApproved"></tbody></table>
+      <div class="addform">
+        <input id="kName" placeholder="name, e.g. MacM5Pro" aria-label="Key name" style="width:170px">
+        <input id="kWeight" type="number" min="0.1" max="10" step="0.1" placeholder="weight (1)" aria-label="Weight" style="width:100px">
+        <button id="kCreate">Create key</button>
+      </div>
+      <div class="newkey" id="newKey" hidden></div>
+      <div class="msg" id="kMsg" aria-live="polite"></div>
+    </div>
+    <div class="card c5">
+      <h2>Control</h2>
+      <p class="sub">For a few minutes: <b>boost</b> a client (its requests go first and may pause background work), <b>throttle</b> one (it runs only when a machine is idle) or <b>pause</b> one (nothing new starts; requests wait). Ends by itself.</p>
+      <table class="rt"><thead><tr><th>Client</th><th>Mode</th><th class="r">Time left</th><th></th></tr></thead><tbody id="ovBody"></tbody></table>
+      <div class="addform">
+        <input id="ovTag" list="ovTags" placeholder="client tag" aria-label="Client" style="width:150px">
+        <datalist id="ovTags"></datalist>
+        <select id="ovMode" aria-label="Mode"><option value="boost">boost</option><option value="throttle">throttle</option><option value="pause">pause</option></select>
+        <input id="ovMin" type="number" min="1" max="1440" value="30" aria-label="Minutes" style="width:80px"> min
+        <label style="font-size:13px"><input type="checkbox" id="ovOthers"> throttle everyone else</label>
+        <button id="ovSave">Start</button>
+      </div>
+      <div class="msg" id="ovMsg" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card c7">
+      <h2>Client tags</h2>
+      <p class="sub">An app identifies itself by putting a tag in the API key field (e.g. <code>MacM5Pi</code>), an <code>X-Client</code> header, or the OpenAI <code>user</code> field. Optional per tag: a default priority (used when the model isn't a category), a weight (2 = its waiting time counts double; the same as ending its key with <code>-2x</code>) and limits. Callers without a tag are shown by their IP address and count half.</p>
+      <table class="rt"><thead><tr><th>Tag</th><th>Default priority</th><th class="r">Weight</th><th class="r">Max at once</th><th class="r">Max per hour</th><th></th></tr></thead><tbody id="tags"></tbody></table>
+      <div class="addform">
+        <input id="tName" placeholder="tag, e.g. MacM5Pi" aria-label="Tag" style="width:150px">
+        <select id="tPrio" aria-label="Default priority"><option value="">no default</option><option value="interactive">interactive</option><option value="high">high</option><option value="normal">normal</option><option value="background">background</option></select>
+        <input id="tWeight" type="number" min="0.1" max="10" step="0.1" placeholder="weight" aria-label="Weight" style="width:80px">
+        <input id="tMax" type="number" min="0" placeholder="max at once" aria-label="Max at once">
+        <input id="tHour" type="number" min="0" placeholder="max / hour" aria-label="Max per hour">
+        <button id="tSave">Save tag</button>
+      </div>
+      <div class="msg" id="tMsg" aria-live="polite"></div>
+    </div>
+    <div class="card c5">
+      <h2>Alerts</h2>
+      <p class="sub">When a machine goes offline, the queue backs up, or many requests fail. Webhook: an <a href="https://ntfy.sh" target="_blank" rel="noopener">ntfy</a> topic URL (phone push), a Slack or Discord incoming webhook, or any URL (JSON).</p>
+      <div class="formgrid">
+        <label class="chk"><input type="checkbox" id="aMac"> macOS notification (proxy's Mac)</label>
+        <label class="chk"><input type="checkbox" id="aOff"> machine offline / back</label>
+        <label>Webhook URL<input id="aHook" placeholder="https://ntfy.sh/my-llm-alerts"></label>
+        <label>Webhook kind<select id="aKind"><option value="ntfy">ntfy</option><option value="slack">Slack</option><option value="discord">Discord</option><option value="json">JSON</option></select></label>
+        <label>Queue: requests waiting ≥<input id="aBack" type="number" min="0"></label>
+        <label>…for at least (min)<input id="aWait" type="number" min="0"></label>
+        <label>Errors in 10 min ≥ (%)<input id="aErr" type="number" min="0" max="100"></label>
+        <label>Repeat at most every (min)<input id="aRep" type="number" min="1"></label>
+      </div>
+      <div class="addform"><button id="aSave">Save</button><button id="aTest">Send test alert</button></div>
+      <div class="msg" id="aMsg" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card c12"><h2>Recent requests</h2><p class="sub">Latest 50, newest first. Hover "served by" to see every machine that was tried.</p><div id="recent"></div></div>
+  </section>
+  <section class="grid">
+    <div class="card c12"><h2>Events</h2><p class="sub">Machines going offline or coming back, settings changes, alerts</p><ul class="events" id="events"></ul></div>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+  const nf = new Intl.NumberFormat('en-US');
+  function compact(n) { if (n == null) return '–'; const a = Math.abs(n); if (a >= 1e9) return (n / 1e9).toFixed(1) + 'B'; if (a >= 1e6) return (n / 1e6).toFixed(1) + 'M'; if (a >= 1e4) return (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'K'; return nf.format(Math.round(n)); }
+  function money(n) { if (n == null) return '–'; if (n === 0) return '$0'; if (n < 0.01) return '<$0.01'; if (n < 100) return '$' + n.toFixed(2); return '$' + nf.format(Math.round(n)); }
+  function fmtMs(ms) { if (ms == null) return '–'; if (ms < 1000) return Math.round(ms) + ' ms'; const s = ms / 1000; if (s < 60) return s.toFixed(s < 10 ? 1 : 0) + ' s'; const m = s / 60; return m < 60 ? m.toFixed(1) + ' min' : (m / 60).toFixed(1) + ' h'; }
+  function fmtDur(sec) { sec = Math.max(0, Math.floor(sec)); const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); if (d) return `${d}d ${h}h`; if (h) return `${h}h ${m}m`; if (m) return `${m}m`; return sec + 's'; }
+  const ago = ts => { const s = Date.now() / 1000 - ts; return s < 60 ? 'just now' : fmtDur(s) + ' ago'; };
+  const short = id => (id || '').split('/').pop();
+  const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  async function api(url, body, method) {
+    const r = await fetch(url, body === undefined ? undefined : { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let d = null; try { d = await r.json(); } catch (e) { } return { ok: r.ok, status: r.status, data: d };
+  }
+  function say(id, text, ok) { const m = $(id); m.textContent = text || ''; m.classList.toggle('ok', !!ok); }
+  const PRIOS = ['interactive', 'high', 'normal', 'background'];
+  const prioName = p => typeof p === 'number' ? PRIOS[p] : (p || 'normal');
+  function pill(p) { const n = prioName(p); return el('span', 'pill p' + PRIOS.indexOf(n), n); }
+  // A table whose cells carry their column name, so it can turn into cards on a phone (CSS .rt).
+  function trow(labels, cells, cls) {
+    const tr = el('tr'); if (cls) tr.className = cls;
+    cells.forEach((c, i) => {
+      const td = c instanceof HTMLElement && c.tagName === 'TD' ? c : el('td');
+      if (!(c instanceof HTMLElement && c.tagName === 'TD')) { if (c instanceof Node) td.appendChild(c); else td.textContent = c == null ? '–' : String(c); }
+      const l = labels[i]; td.dataset.label = l.replace(/^[.>]/, ''); if (l.startsWith('>')) td.classList.add('r'); if (i === 0) td.classList.add('first');
+      tr.appendChild(td);
+    });
+    return tr;
+  }
+  function emptyRow(body, n, text) { const tr = el('tr'); const td = el('td', 'empty', text); td.colSpan = n; td.dataset.label = ''; tr.appendChild(td); body.appendChild(tr); }
+
+  // ---------------------------------------------------------------- theme + range + chart controls
+  const themeBtn = $('#themeBtn');
+  function applyTheme(m) { if (m === 'light' || m === 'dark') document.documentElement.dataset.theme = m; else delete document.documentElement.dataset.theme; themeBtn.textContent = 'Theme: ' + (m === 'light' || m === 'dark' ? m : 'auto'); }
+  applyTheme(store('theme'));
+  themeBtn.addEventListener('click', () => { const c = store('theme'); const n = c === 'light' ? 'dark' : c === 'dark' ? 'auto' : 'light'; store('theme', n); applyTheme(n); if (STATS) renderLoad(); });
+  let RANGE = store('prange') || '24h'; if (!['1h', '6h', '24h', '7d', '30d', 'all'].includes(RANGE)) RANGE = '24h';
+  let MEASURE = store('pmeasure') || 'tokens';
+  let GROUP = store('pgroup') || 'tag';
+  function markSeg(id, attr, val) { document.querySelectorAll(id + ' button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset[attr] === val))); }
+  document.querySelectorAll('#rangeSeg button').forEach(b => b.addEventListener('click', () => { RANGE = b.dataset.range; store('prange', RANGE); markSeg('#rangeSeg', 'range', RANGE); loadStats(); }));
+  document.querySelectorAll('#measureSeg button').forEach(b => b.addEventListener('click', () => { MEASURE = b.dataset.m; store('pmeasure', MEASURE); markSeg('#measureSeg', 'm', MEASURE); renderLoad(); }));
+  $('#groupSel').value = GROUP;
+  $('#groupSel').addEventListener('change', () => { GROUP = $('#groupSel').value; store('pgroup', GROUP); loadStats(); });
+  markSeg('#rangeSeg', 'range', RANGE); markSeg('#measureSeg', 'm', MEASURE);
+
+  let ST = null, STATS = null, QUEUE = null, chainDraft = null, catDraft = null;
+  const keyForms = new Set(); // machines whose "machine key" form is open
+  const machineName = id => { const m = ST && ST.machines.find(x => x.id === id); return m ? m.name : id; };
+
+  // Colors follow the entity, never its rank: each name keeps the slot it first got (remembered per browser).
+  const SLOTS = 8;
+  function colorMap(kind) { try { return JSON.parse(store('pcolors-' + kind) || '{}'); } catch (e) { return {}; } }
+  function colorFor(kind, name, map) {
+    if (name === 'Other') return cssv('--other');
+    if (map[name] == null) { const used = new Set(Object.values(map)); let s = 0; while (used.has(s) && s < SLOTS) s++; map[name] = s < SLOTS ? s : Object.keys(map).length % SLOTS; store('pcolors-' + kind, JSON.stringify(map)); }
+    return cssv('--s' + (map[name] + 1));
+  }
+
+  // ---------------------------------------------------------------- live queue
+  function renderQueue() {
+    const box = $('#queue'); box.textContent = '';
+    const jobs = (QUEUE && QUEUE.jobs) || [], c = (QUEUE && QUEUE.counts) || {};
+    $('#qSummary').textContent = `${c.running || 0} running · ${c.waiting || 0} waiting`;
+    if (!jobs.length) { box.appendChild(el('div', 'empty', 'Nothing running. The machines are idle.')); return; }
+    const L = ['#', 'State', 'Priority', 'Client', 'Asked for', 'Machine', '>Waited', '>Running', ''];
+    const t = el('table', 'rt'), hr = el('tr'); L.forEach(h => hr.appendChild(el('th', h.startsWith('>') ? 'r' : null, h.replace(/^>/, '')))); const th = el('thead'); th.appendChild(hr); t.appendChild(th);
+    const tb = el('tbody');
+    jobs.forEach(j => {
+      const st = el('span'); st.appendChild(el('span', 'dot ' + (j.state === 'running' ? 'on' : 'wait'))); st.appendChild(document.createTextNode(j.state + (j.preemptions ? ` · paused ${j.preemptions}×` : '')));
+      if (j.note) st.title = j.note;
+      const who = el('span', 'wrapname', (j.tag || 'untagged') + (j.weight && j.weight !== 1 ? ` · ${j.weight}×` : '')); who.title = (j.ip || '') + (j.weight && j.weight !== 1 ? ` · waiting time counts ${j.weight}×` : '');
+      const waited = fmtMs(j.waited_s * 1000) + (j.state === 'waiting' && j.est_wait_s != null ? ` · ~${fmtMs(j.est_wait_s * 1000)} left, ${j.ahead} ahead` : '');
+      const cancel = el('button', 'small danger', 'Cancel');
+      cancel.addEventListener('click', async () => { if (!confirm(`Cancel request #${j.id} (${j.tag || 'untagged'})? The caller gets an error.`)) return; await api('/api/queue/cancel', { id: j.id }); loadQueue(); });
+      const pr = pill(j.priority); if (j.override) { pr.appendChild(document.createTextNode(' · ' + j.override)); pr.title = 'Timed override on the Control card'; } else if (j.aged) { pr.appendChild(document.createTextNode(' ↑')); pr.title = 'Waited long enough to rank like ' + prioName(Math.round(j.effective_priority)) + ' (now ' + j.effective_priority + ')'; }
+      tb.appendChild(trow(L, ['#' + j.id, st, pr, who, short(j.requested) + (j.model && j.model !== j.requested ? ' → ' + short(j.model) : ''), j.machine ? machineName(j.machine) : '–', waited, j.running_s == null ? '–' : fmtMs(j.running_s * 1000), cancel]));
+    });
+    t.appendChild(tb); box.appendChild(t);
+  }
+
+  // ---------------------------------------------------------------- machines
+  function renderMachines() {
+    const body = $('#mBody'); body.textContent = '';
+    const L = ['Machine', 'Status', 'Loaded', '>Speed', 'At once', '>Ping', ''];
+    if (!ST.machines.length) { emptyRow(body, 7, 'No machines yet. Add a LocalLLMServer (or any OpenAI-compatible server) below.'); return; }
+    ST.machines.forEach(m => {
+      const n = el('div', 'wrapname'); const a = el('a', null, m.name); a.href = m.url + (m.kind === 'localllmserver' ? '/dashboard' : ''); a.target = '_blank'; a.rel = 'noopener'; a.title = "Open this machine's own dashboard"; n.appendChild(a);
+      n.appendChild(el('span', 'tag', m.kind === 'localllmserver' ? 'LocalLLMServer' : m.kind === 'openai' ? 'OpenAI API' : '?'));
+      if (m.has_key) { const k = el('span', 'tag', 'key set'); k.title = 'The proxy sends a machine API key to this machine'; n.appendChild(k); }
+      n.appendChild(el('div', 'muted', m.url));
+      const st = el('span');
+      st.appendChild(el('span', 'dot ' + (m.online === null ? '' : !m.online ? 'off' : m.circuit_open_s ? 'wait' : m.state === 'ready' ? 'on' : 'wait')));
+      let t = m.online === null ? 'checking…' : !m.online ? 'offline for ' + fmtDur(Date.now() / 1000 - m.since) : m.state === 'ready' ? 'ready' : (m.state || 'online');
+      if (m.online && m.running) t += ` · ${m.running} running`;
+      if (m.circuit_open_s) t += ` · skipped ${m.circuit_open_s}s (failures)`;
+      if (!m.enabled) t += ' · paused';
+      st.appendChild(document.createTextNode(t)); if (!m.online && m.error) st.title = m.error;
+      const ld = el('div', 'wrapname', m.loaded ? short(m.loaded) : '–'); if (m.loaded) ld.title = m.loaded;
+      if (m.backend === 'vlm') ld.appendChild(el('span', 'tag', 'images'));
+      if (m.single_stream) ld.appendChild(el('span', 'tag', 'one at a time'));
+      (m.resident || []).forEach(r => { const x = el('span', 'tag', '+ ' + short(r)); x.title = 'resident: always loaded'; ld.appendChild(x); });
+      const sp = m.speed && m.speed.decode_tps ? `${m.speed.decode_tps} tok/s` + (m.speed.ttft_ms != null ? ` · ${fmtMs(m.speed.ttft_ms)}` : '') : '–';
+      const conc = el('select'); conc.setAttribute('aria-label', 'Requests at once for ' + m.name);
+      [0, 1, 2, 3, 4, 6, 8].forEach(v => { const o = el('option', null, v ? String(v) : `auto (${m.capacity})`); o.value = v; conc.appendChild(o); });
+      conc.value = String(m.concurrency || 0);
+      conc.addEventListener('change', async () => { await api('/api/machines/settings', { id: m.id, concurrency: +conc.value }); load(); });
+      const box = el('div', 'acts');
+      const pause = el('button', 'small', m.enabled ? 'Pause' : 'Resume'); pause.addEventListener('click', async () => { await api('/api/machines/enable', { id: m.id, enabled: !m.enabled }); load(); });
+      const rm = el('button', 'small danger', 'Remove'); rm.addEventListener('click', async () => { if (confirm(`Remove ${m.name} from the proxy? Its routing settings are dropped (the machine itself is not touched).`)) { await api('/api/machines', { id: m.id }, 'DELETE'); load(); } });
+      const kb = el('button', 'small', 'Machine key'); kb.title = 'The API key this machine asks for (LocalLLMServer api_keys)';
+      kb.addEventListener('click', () => { if (keyForms.has(m.id)) keyForms.delete(m.id); else keyForms.add(m.id); renderMachines(); });
+      box.appendChild(kb); box.appendChild(pause); box.appendChild(rm);
+      const cell = el('div'); cell.appendChild(box);
+      if (keyForms.has(m.id)) {
+        // Optional key the proxy sends to this machine. Empty = leave it as it is, unless "remove key" is ticked.
+        const f = el('div', 'mkey admin-only');
+        const ki = el('input'); ki.type = 'password'; ki.autocomplete = 'off'; ki.placeholder = m.has_key ? 'new key (empty = keep)' : 'machine API key'; ki.setAttribute('aria-label', 'Machine API key for ' + m.name);
+        const rl = el('label'); const rc = el('input'); rc.type = 'checkbox'; rl.appendChild(rc); rl.appendChild(document.createTextNode('remove key')); if (!m.has_key) rl.style.display = 'none';
+        const sv = el('button', 'small', 'Save key');
+        sv.addEventListener('click', async () => {
+          const k = ki.value.trim();
+          if (!k && !rc.checked) { say('#mMsg', m.has_key ? 'Nothing changed: enter a new key, or tick "remove key".' : 'Enter the key this machine asks for.'); return; }
+          const r = await api('/api/machines/settings', { id: m.id, concurrency: m.concurrency || 0, api_key: rc.checked && !k ? '' : k });
+          ki.value = '';
+          if (r.ok) { keyForms.delete(m.id); if (document.activeElement) document.activeElement.blur(); } // so load() redraws the row
+          say('#mMsg', r.ok ? (rc.checked && !k ? `${m.name}: machine key removed.` : `${m.name}: machine key saved.`) : (r.data && r.data.error) || 'Could not save.', r.ok); load();
+        });
+        f.appendChild(ki); f.appendChild(rl); f.appendChild(sv); cell.appendChild(f);
+      }
+      body.appendChild(trow(L, [n, st, ld, sp, conc, m.latency_ms == null ? '–' : m.latency_ms + ' ms', cell], m.enabled ? '' : 'off'));
+    });
+  }
+  $('#mAdd').addEventListener('click', async () => {
+    const name = $('#mName').value.trim(), url = $('#mUrl').value.trim();
+    if (!url) { say('#mMsg', 'Enter the machine URL, e.g. http://m5-pro.local:8080'); return; }
+    say('#mMsg', 'Checking ' + url + '…', true);
+    const r = await api('/api/machines', { name, url });
+    if (!r.ok) { say('#mMsg', (r.data && r.data.error) || 'failed'); return; }
+    $('#mName').value = ''; $('#mUrl').value = '';
+    say('#mMsg', r.data.online ? 'Added; it is online.' : 'Added, but it does not answer yet (it is checked every few seconds).', r.data.online); load();
+  });
+
+  // ---------------------------------------------------------------- categories
+  function modelOptions(sel, current, withDefault) {
+    const models = ST.models.filter(m => m.enabled).map(m => m.id);
+    const none = el('option', null, '— choose a model —'); none.value = ''; sel.appendChild(none);
+    if (withDefault) { const d = el('option', null, 'default (the default models)'); d.value = 'default'; sel.appendChild(d); }
+    models.concat(current && current !== 'default' && !models.includes(current) ? [current] : []).forEach(x => { const o = el('option', null, x); o.value = x; sel.appendChild(o); });
+    sel.value = current || '';
+  }
+  function renderCats() {
+    const body = $('#cats'); body.textContent = '';
+    const L = ['Category', 'Models (in order)', 'Priority', 'Right now', ''];
+    const cats = Object.entries(ST.categories || {});
+    if (!cats.length) { emptyRow(body, 5, 'No categories yet.'); return; }
+    cats.sort((a, b) => a[1].priority - b[1].priority || a[0].localeCompare(b[0])).forEach(([name, c]) => {
+      const n = el('div'); n.appendChild(el('code', null, name)); if (c.description) n.appendChild(el('div', 'muted', c.description));
+      const ms = el('div', 'order'); c.models.forEach((m, i) => { if (i) ms.appendChild(el('span', 'arrow', '→')); const x = el('span', 'chip', short(m)); x.style.paddingRight = '10px'; x.title = m; ms.appendChild(x); });
+      if (c.allow_switch) ms.appendChild(el('span', 'tag', Array.isArray(c.allow_switch) ? 'may switch models on ' + c.allow_switch.map(machineName).join(', ') : 'may switch models'));
+      const now = c.now && c.now.length ? `${short(c.now[0][0])} on ${machineName(c.now[0][1])}` : 'no machine can serve it';
+      const box = el('div', 'acts');
+      const ed = el('button', 'small', 'Edit'); ed.addEventListener('click', () => editCat(name, c));
+      const rm = el('button', 'small danger', 'Delete'); rm.addEventListener('click', async () => { if (confirm(`Delete category "${name}"? Apps asking for it get "model not found".`)) { await api('/api/categories', { name }, 'DELETE'); load(); } });
+      box.appendChild(ed); box.appendChild(rm);
+      body.appendChild(trow(L, [n, ms, pill(c.priority), el('span', 'wrapname', now), box]));
+    });
+  }
+  function editCat(name, c) {
+    $('#catFormTitle').textContent = name ? `Edit category "${name}"` : 'Add a category';
+    $('#cName').value = name || ''; $('#cName').disabled = !!name;
+    $('#cPrio').value = c ? prioName(c.priority) : 'normal'; $('#cDesc').value = c ? c.description || '' : ''; renderSwitch(c ? c.allow_switch : false);
+    catDraft = c ? c.models.slice() : ['']; renderCatModels(); say('#cMsg', '');
+    if (name) $('#catForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  // Machines a category may make switch models (unload what they run). None ticked = never.
+  function renderSwitch(allow) {
+    const box = $('#cSwitch'); box.textContent = '';
+    (ST ? ST.machines : []).forEach(m => {
+      const l = el('label', 'chk'); l.style.flexDirection = 'row';
+      const cb = el('input'); cb.type = 'checkbox'; cb.value = m.id; cb.checked = allow === true || (Array.isArray(allow) && allow.includes(m.id));
+      l.appendChild(cb); l.appendChild(document.createTextNode(' ' + m.name)); box.appendChild(l);
+    });
+    if (!box.childNodes.length) box.appendChild(el('span', 'muted', 'no machines yet'));
+  }
+  function renderCatModels() {
+    const ol = $('#cModels'); ol.textContent = '';
+    if (!catDraft.length) catDraft = [''];
+    catDraft.forEach((mid, i) => {
+      const li = el('li'); li.appendChild(el('span', 'rank', String(i + 1)));
+      const sel = el('select'); sel.setAttribute('aria-label', 'Model ' + (i + 1)); modelOptions(sel, mid, true);
+      sel.addEventListener('change', () => { catDraft[i] = sel.value; }); li.appendChild(sel);
+      const up = el('button', 'small', '↑'); up.disabled = i === 0; up.setAttribute('aria-label', 'Move up'); up.addEventListener('click', () => { [catDraft[i - 1], catDraft[i]] = [catDraft[i], catDraft[i - 1]]; renderCatModels(); });
+      const rm = el('button', 'small', '✕'); rm.setAttribute('aria-label', 'Remove'); rm.addEventListener('click', () => { catDraft.splice(i, 1); renderCatModels(); });
+      li.appendChild(up); li.appendChild(rm); ol.appendChild(li);
+    });
+  }
+  $('#cAddModel').addEventListener('click', () => { catDraft.push(''); renderCatModels(); });
+  $('#cCancel').addEventListener('click', () => editCat(null, null));
+  $('#cSave').addEventListener('click', async () => {
+    const r = await api('/api/categories', { name: $('#cName').value.trim(), models: catDraft.filter(Boolean), priority: $('#cPrio').value, description: $('#cDesc').value, allow_switch: [...document.querySelectorAll('#cSwitch input:checked')].map(x => x.value) });
+    if (!r.ok) { say('#cMsg', (r.data && r.data.error) || 'Could not save.'); return; }
+    say('#cMsg', 'Saved.', true); editCat(null, null); load();
+  });
+
+  // ---------------------------------------------------------------- default chain + routes
+  function renderChain() {
+    const ol = $('#chain'); ol.textContent = '';
+    if (chainDraft === null) chainDraft = ST.default_chain.slice();
+    if (!chainDraft.length) chainDraft = [''];
+    chainDraft.forEach((mid, i) => {
+      const li = el('li'); li.appendChild(el('span', 'rank', String(i + 1)));
+      const sel = el('select'); sel.setAttribute('aria-label', 'Default model ' + (i + 1)); modelOptions(sel, mid, false);
+      sel.addEventListener('change', () => { chainDraft[i] = sel.value; say('#chainMsg', 'Not saved yet.'); }); li.appendChild(sel);
+      const up = el('button', 'small', '↑'); up.disabled = i === 0; up.setAttribute('aria-label', 'Move up'); up.addEventListener('click', () => { [chainDraft[i - 1], chainDraft[i]] = [chainDraft[i], chainDraft[i - 1]]; renderChain(); say('#chainMsg', 'Not saved yet.'); });
+      const rm = el('button', 'small', '✕'); rm.setAttribute('aria-label', 'Remove'); rm.addEventListener('click', () => { chainDraft.splice(i, 1); renderChain(); say('#chainMsg', 'Not saved yet.'); });
+      li.appendChild(up); li.appendChild(rm); ol.appendChild(li);
+    });
+    const eff = ST.effective_default;
+    $('#effective').textContent = eff ? `Right now, requests without a model go to ${short(eff[0])} on ${machineName(eff[1])}.` : 'No default model can be served right now.';
+  }
+  $('#chainAdd').addEventListener('click', () => { if (chainDraft === null) chainDraft = ST.default_chain.slice(); chainDraft.push(''); renderChain(); });
+  $('#chainSave').addEventListener('click', async () => {
+    const r = await api('/api/default_chain', { models: (chainDraft || []).filter(Boolean) });
+    if (r.ok) { chainDraft = null; say('#chainMsg', 'Saved.', true); load(); } else say('#chainMsg', 'Could not save.');
+  });
+  function renderRoutes() {
+    const body = $('#routes'); body.textContent = '';
+    const L = ['Model', 'Machine order', ''];
+    if (!ST.models.length) { emptyRow(body, 3, 'Models appear here once a machine reports them.'); return; }
+    ST.models.forEach(m => {
+      const n = el('div', 'wrapname'); n.appendChild(el('span', null, m.id)); if (m.vision) n.appendChild(el('span', 'tag', 'images'));
+      Object.entries(ST.categories || {}).filter(([, c]) => c.models.includes(m.id)).forEach(([a]) => n.appendChild(el('span', 'tag', a)));
+      Object.entries(ST.aliases || {}).filter(([, t]) => t === m.id).forEach(([a]) => n.appendChild(el('span', 'tag', a)));
+      if (ST.default_chain.includes(m.id)) n.appendChild(el('span', 'tag', 'default #' + (ST.default_chain.indexOf(m.id) + 1)));
+      const box = el('div', 'order'); const ids = m.machines.map(x => x.id);
+      m.machines.forEach((x, i) => {
+        if (i) box.appendChild(el('span', 'arrow', '→'));
+        const c = el('span', 'chip'); c.appendChild(el('span', 'n', String(i + 1)));
+        c.appendChild(el('span', 'dot ' + (x.online === false ? 'off' : x.online ? (x.ready ? 'on' : 'wait') : '')));
+        c.appendChild(el('span', null, x.name + (x.resident ? ' (resident)' : x.loaded ? ' (loaded)' : '')));
+        if (ids.length > 1) {
+          const l = el('button', null, '◀'); l.setAttribute('aria-label', 'Earlier'); l.disabled = i === 0;
+          const r = el('button', null, '▶'); r.setAttribute('aria-label', 'Later'); r.disabled = i === ids.length - 1;
+          const move = async d => { const a = ids.slice(); [a[i], a[i + d]] = [a[i + d], a[i]]; const res = await api('/api/routes', { model: m.id, order: a }); say('#rMsg', res.ok ? `Order for ${short(m.id)}: ${a.map(machineName).join(' → ')}` : 'Could not save.', res.ok); load(); };
+          l.addEventListener('click', () => move(-1)); r.addEventListener('click', () => move(1)); c.appendChild(l); c.appendChild(r);
+        }
+        box.appendChild(c);
+      });
+      if (!ids.length) box.appendChild(el('span', 'muted', 'no machine has it right now'));
+      const acts = el('div', 'acts');
+      const tg = el('button', 'small', m.enabled ? 'Disable' : 'Enable'); tg.addEventListener('click', async () => { await api('/api/models/enable', { model: m.id, enabled: !m.enabled }); load(); });
+      acts.appendChild(tg);
+      body.appendChild(trow(L, [n, box, acts], m.enabled ? '' : 'off'));
+    });
+  }
+
+  // ---------------------------------------------------------------- tags + alerts
+  function renderTags() {
+    const body = $('#tags'); body.textContent = '';
+    const L = ['Tag', 'Default priority', '>Weight', '>Max at once', '>Max per hour', ''];
+    const seen = new Set(Object.keys(ST.tags || {}));
+    const fromStats = STATS ? STATS.by_tag.map(r => r.name).filter(n => n !== 'untagged' && n !== '–' && !seen.has(n)) : [];
+    const rows = Object.entries(ST.tags || {}).concat(fromStats.map(n => [n, null]));
+    if (!rows.length) { emptyRow(body, 6, 'No tagged requests yet.'); return; }
+    rows.forEach(([tag, t]) => {
+      const box = el('div', 'acts');
+      const ed = el('button', 'small', t ? 'Edit' : 'Set limits'); ed.addEventListener('click', () => { $('#tName').value = tag; $('#tPrio').value = t && t.priority != null ? prioName(t.priority) : ''; $('#tWeight').value = t && t.weight || ''; $('#tMax').value = t && t.max_in_flight || ''; $('#tHour').value = t && t.max_per_hour || ''; $('#tName').focus(); });
+      box.appendChild(ed);
+      if (t) { const rm = el('button', 'small danger', 'Remove'); rm.addEventListener('click', async () => { await api('/api/tags', { tag }, 'DELETE'); load(); }); box.appendChild(rm); }
+      body.appendChild(trow(L, [el('code', null, tag), t && t.priority != null ? pill(t.priority) : el('span', 'muted', '—'), t && t.weight ? t.weight + '×' : '—', t && t.max_in_flight ? String(t.max_in_flight) : '—', t && t.max_per_hour ? String(t.max_per_hour) : '—', box]));
+    });
+  }
+  $('#tSave').addEventListener('click', async () => {
+    const r = await api('/api/tags', { tag: $('#tName').value.trim(), priority: $('#tPrio').value || null, weight: +$('#tWeight').value || null, max_in_flight: +$('#tMax').value || 0, max_per_hour: +$('#tHour').value || 0 });
+    if (!r.ok) { say('#tMsg', (r.data && r.data.error) || 'Could not save.'); return; }
+    say('#tMsg', 'Saved.', true); ['#tName', '#tWeight', '#tMax', '#tHour'].forEach(s => $(s).value = ''); $('#tPrio').value = ''; load();
+  });
+  let alertsShown = false;
+  function renderAlerts() {
+    if (alertsShown && document.activeElement && document.activeElement.closest('.card') === $('#aSave').closest('.card')) return;
+    const a = ST.alerts || {}; alertsShown = true;
+    $('#aMac').checked = !!a.macos; $('#aOff').checked = !!a.machine_offline; $('#aHook').value = a.webhook || ''; $('#aKind').value = a.webhook_kind || 'ntfy';
+    $('#aBack').value = a.queue_backlog; $('#aWait').value = a.queue_wait_minutes; $('#aErr').value = a.error_rate_pct; $('#aRep').value = a.repeat_minutes;
+  }
+  $('#aSave').addEventListener('click', async () => {
+    const r = await api('/api/alerts', { macos: $('#aMac').checked, machine_offline: $('#aOff').checked, webhook: $('#aHook').value.trim(), webhook_kind: $('#aKind').value, queue_backlog: +$('#aBack').value || 0, queue_wait_minutes: +$('#aWait').value || 0, error_rate_pct: +$('#aErr').value || 0, repeat_minutes: Math.max(1, +$('#aRep').value || 30) });
+    say('#aMsg', r.ok ? 'Saved.' : (r.data && r.data.error) || 'Could not save.', r.ok); if (r.ok) load();
+  });
+  $('#aTest').addEventListener('click', async () => { const r = await api('/api/alerts/test', {}); say('#aMsg', r.ok ? 'Test alert sent (save first if you changed something). Problems show up under Events.' : 'Failed.', r.ok); });
+
+  // ---------------------------------------------------------------- pricing
+  function renderPricing() {
+    const body = $('#pricing'); body.textContent = '';
+    const L = ['Local model', 'Priced as', '>Cost ($)'];
+    const costBy = {}; (STATS ? STATS.by_model : []).forEach(r => costBy[r.name] = r);
+    const names = Object.keys(ST.price_list || {});
+    const models = ST.models.map(m => m.id);
+    Object.keys(ST.pricing || {}).forEach(m => { if (!models.includes(m)) models.push(m); });
+    if (!models.length) { emptyRow(body, 3, 'Models appear here once a machine reports them.'); return; }
+    models.forEach(mid => {
+      const sel = el('select'); sel.setAttribute('aria-label', 'Cloud price for ' + mid);
+      const none = el('option', null, '— not priced —'); none.value = ''; sel.appendChild(none);
+      names.forEach(n => { const p = ST.price_list[n]; const o = el('option', null, `${n} ($${p.in} / $${p.out})`); o.value = n; sel.appendChild(o); });
+      sel.value = (ST.pricing || {})[mid] || '';
+      sel.addEventListener('change', async () => { await api('/api/pricing', { model: mid, cloud: sel.value }); load(); loadStats(); });
+      const r = costBy[mid]; const nm = el('span', 'wrapname', short(mid)); nm.title = mid;
+      body.appendChild(trow(L, [nm, sel, r ? `${money(r.cost)} · ${compact(r.tokens_in)} in / ${compact(r.tokens_out)} out` : '–']));
+    });
+    const pl = $('#priceList'); pl.textContent = '';
+    const L2 = ['Cloud model', '>Input $/1M', '>Output $/1M', 'Compare', ''];
+    names.forEach(n => {
+      const p = ST.price_list[n];
+      const cb = el('input'); cb.type = 'checkbox'; cb.checked = (ST.compare || []).includes(n); cb.setAttribute('aria-label', 'Compare ' + n);
+      cb.addEventListener('change', async () => { const set = new Set(ST.compare || []); cb.checked ? set.add(n) : set.delete(n); await api('/api/compare', { names: names.filter(x => set.has(x)) }); load(); loadStats(); });
+      const box = el('div', 'acts');
+      const ed = el('button', 'small', 'Edit'); ed.addEventListener('click', () => { $('#plName').value = n; $('#plIn').value = p.in; $('#plOut').value = p.out; $('#plIn').focus(); });
+      const rm = el('button', 'small danger', 'Remove'); rm.addEventListener('click', async () => { if (confirm(`Remove ${n} from the price list?`)) { await api('/api/price_list', { name: n }, 'DELETE'); load(); loadStats(); } });
+      box.appendChild(ed); box.appendChild(rm);
+      pl.appendChild(trow(L2, [n, '$' + p.in, '$' + p.out, cb, box]));
+    });
+  }
+  $('#plAdd').addEventListener('click', async () => {
+    const r = await api('/api/price_list', { name: $('#plName').value.trim(), in: $('#plIn').value, out: $('#plOut').value });
+    if (!r.ok) { say('#plMsg', (r.data && r.data.error) || 'Enter a name and both prices.'); return; }
+    say('#plMsg', 'Saved.', true); ['#plName', '#plIn', '#plOut'].forEach(s => $(s).value = ''); load(); loadStats();
+  });
+  function renderCost() {
+    const c = STATS.cost, k = STATS.kpis;
+    $('#costHero').textContent = money(c.total);
+    const small = el('small', null, ' in ' + RANGE); $('#costHero').appendChild(small);
+    $('#costSub').textContent = `${compact(k.tokens_in)} tokens in · ${compact(k.tokens_out)} out` + (c.unpriced_models.length ? ` · not priced: ${c.unpriced_models.map(short).join(', ')}` : '');
+    const box = $('#compare'); box.textContent = '';
+    if (!c.compare.length) { box.appendChild(el('div', 'muted', 'Tick cloud models under "Price list and comparison" to see all traffic priced at each.')); return; }
+    box.appendChild(el('div', 'ink2', 'All of it priced as one cloud model:'));
+    const max = Math.max.apply(null, c.compare.map(r => r.cost).concat([1e-9]));
+    const bars = el('div', 'bars');
+    c.compare.forEach(r => {
+      const row = el('div', 'row'); const nm = el('span', 'nm', r.name); nm.title = `$${r.in} in / $${r.out} out per 1M`; row.appendChild(nm);
+      const tr = el('div'); const b = el('div', 'bar'); b.style.width = Math.max(2, r.cost / max * 100) + '%'; tr.appendChild(b); row.appendChild(tr);
+      row.appendChild(el('span', 'num ink2', money(r.cost))); bars.appendChild(row);
+    });
+    box.appendChild(bars);
+  }
+
+  // ---------------------------------------------------------------- load chart (stacked columns, SVG)
+  const NS = 'http://www.w3.org/2000/svg';
+  function sv(tag, attrs) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
+  function niceMax(v) { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; }
+  function renderLoad() {
+    const S = STATS.series, box = $('#loadChart'), lg = $('#loadLegend'); box.textContent = ''; lg.textContent = '';
+    let series, fmt;
+    const tot = arr => arr.reduce((a, b) => a + b, 0);
+    if (MEASURE === 'tokens' || MEASURE === 'requests') {
+      const src = MEASURE === 'tokens' ? S.tokens_by_group : S.groups;
+      let names = Object.keys(src).sort((a, b) => tot(src[b]) - tot(src[a]));
+      let rows = names.map(n => ({ name: n, values: src[n] }));
+      if (rows.length > SLOTS) { const keep = rows.slice(0, SLOTS - 1), rest = rows.slice(SLOTS - 1); keep.push({ name: 'Other', values: S.t.map((_, i) => rest.reduce((a, r) => a + r.values[i], 0)) }); rows = keep; }
+      const map = colorMap(GROUP);
+      series = rows.sort((a, b) => a.name === 'Other' ? 1 : b.name === 'Other' ? -1 : a.name.localeCompare(b.name)).map(r => ({ name: GROUP === 'model' ? short(r.name) : GROUP === 'backend' ? r.name : r.name, values: r.values, color: colorFor(GROUP, r.name, map) }));
+      fmt = MEASURE === 'tokens' ? compact : v => nf.format(v);
+    } else if (MEASURE === 'busy') {
+      series = [{ name: 'Busy time', values: S.busy_s, color: cssv('--seq') }];
+      fmt = v => fmtDur(v);
+    } else {
+      series = [{ name: 'Cost equivalent', values: S.cost, color: cssv('--seq') }];
+      fmt = money;
+    }
+    if (series.length > 1 || MEASURE === 'tokens' || MEASURE === 'requests') series.forEach(s => { const x = el('span', null, s.name); x.style.setProperty('--c', s.color); lg.appendChild(x); });
+    const n = S.t.length, W = Math.max(320, box.clientWidth || 800), H = 220, padL = 46, padB = 22, padT = 8;
+    const totals = S.t.map((_, i) => series.reduce((a, s) => a + (s.values[i] || 0), 0));
+    const ymax = niceMax(Math.max.apply(null, totals.concat([0])));
+    const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${MEASURE} per ${fmtDur(STATS.bucket_seconds)} bucket` });
+    const plotW = W - padL - 4, plotH = H - padT - padB, step = plotW / n, bw = Math.max(1, Math.min(28, step - 2));
+    for (let g = 0; g <= 4; g++) { const v = ymax * g / 4, y = padT + plotH - plotH * g / 4; svg.appendChild(sv('line', { x1: padL, x2: W - 4, y1: y, y2: y, class: 'gl' })); const tx = sv('text', { x: padL - 6, y: y + 4, 'text-anchor': 'end', class: 'ax' }); tx.textContent = g === 0 ? '0' : fmt(v); svg.appendChild(tx); }
+    const surface = cssv('--surface');
+    const tip = el('div', 'tip'); box.appendChild(tip);
+    const fmtT = t => { const d = new Date(t * 1000); return RANGE === '1h' || RANGE === '6h' || RANGE === '24h' ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + (STATS.bucket_seconds < 86400 ? ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''); };
+    S.t.forEach((t, i) => {
+      const x = padL + i * step + (step - bw) / 2; let y = padT + plotH; const segs = series.map(s => [s, s.values[i] || 0]).filter(p => p[1] > 0);
+      segs.forEach(([s, v], j) => {
+        const h = Math.max(1, v / ymax * plotH); const top = j === segs.length - 1;
+        const yy = y - h; const r = top ? Math.min(4, bw / 2, h) : 0;
+        const d = r ? `M${x},${y} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + bw - r} Q${x + bw},${yy} ${x + bw},${yy + r} V${y} Z` : `M${x},${y} V${yy} H${x + bw} V${y} Z`;
+        svg.appendChild(sv('path', { d, fill: s.color, stroke: segs.length > 1 ? surface : 'none', 'stroke-width': segs.length > 1 ? 1 : 0 }));
+        y = yy;
+      });
+      const hit = sv('rect', { x: padL + i * step, y: padT, width: step, height: plotH, class: 'hit' });
+      const show = ev => {
+        tip.textContent = ''; tip.appendChild(el('div', 'tt', fmtT(t) + ' · ' + fmtDur(STATS.bucket_seconds)));
+        series.slice().reverse().forEach(s => { const v = s.values[i] || 0; if (!v && series.length > 1) return; const r = el('div', 'ti'); const a = el('span', null, s.name); a.style.setProperty('--c', s.color); r.appendChild(a); r.appendChild(el('span', 'num', fmt(v))); tip.appendChild(r); });
+        if (series.length > 1) { const tt = el('div', 'tot'); tt.appendChild(el('span', null, 'Total')); tt.appendChild(el('span', 'num', fmt(totals[i]))); tip.appendChild(tt); }
+        if (MEASURE === 'busy') tip.appendChild(el('div', 'muted', Math.round(100 * totals[i] / STATS.bucket_seconds) + '% of the time (all machines)'));
+        tip.style.display = 'block';
+        const bx = box.getBoundingClientRect(), px = (padL + (i + 0.5) * step) / W * bx.width;
+        tip.style.left = Math.min(Math.max(0, px - tip.offsetWidth / 2), bx.width - tip.offsetWidth) + 'px'; tip.style.top = '-6px'; tip.style.transform = 'translateY(-100%)';
+      };
+      hit.addEventListener('mouseenter', show); hit.addEventListener('click', show); hit.addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+      svg.appendChild(hit);
+    });
+    [0, Math.floor(n / 2), n - 1].forEach((i, k) => { const tx = sv('text', { x: padL + (i + 0.5) * step, y: H - 6, 'text-anchor': k === 0 ? 'start' : k === 2 ? 'end' : 'middle', class: 'ax' }); tx.textContent = fmtT(S.t[i]); svg.appendChild(tx); });
+    box.appendChild(svg);
+    if (!totals.some(Boolean)) { const e = el('div', 'empty', 'No served requests in this range.'); e.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center'; box.appendChild(e); }
+  }
+  let rsz = null; window.addEventListener('resize', () => { clearTimeout(rsz); rsz = setTimeout(() => { if (STATS) renderLoad(); }, 150); });
+
+  // ---------------------------------------------------------------- tiles, breakdowns, recent, events
+  function tile(label, value, unit, sub) {
+    const t = el('div', 'tile'); t.appendChild(el('div', 'label', label));
+    const v = el('div', 'value num', value); if (unit) v.appendChild(el('small', null, unit)); t.appendChild(v); t.appendChild(el('div', 'sub', sub || '')); return t;
+  }
+  function renderTiles() {
+    const box = $('#tiles'); box.textContent = ''; const k = STATS ? STATS.kpis : {}, q = (QUEUE && QUEUE.counts) || (ST && ST.queue) || {};
+    const on = ST ? ST.machines.filter(m => m.online && m.enabled).length : 0, all = ST ? ST.machines.length : 0;
+    box.appendChild(tile('Machines online', `${on}`, `of ${all}`, ST ? ST.machines.filter(m => m.online === false).map(m => m.name + ' offline').join(' · ') || 'all reachable' : ''));
+    box.appendChild(tile('Queue now', `${q.running || 0}`, 'running', `${q.waiting || 0} waiting` + (q.waiting ? ` · oldest ${fmtMs((q.oldest_wait_s || 0) * 1000)}` : '')));
+    box.appendChild(tile('Requests', compact(k.requests), '', `${compact(k.ok)} served · ${k.success_rate == null ? '–' : k.success_rate.toFixed(k.success_rate === 100 ? 0 : 1) + '% ok'} · ${k.failed_over || 0} failovers · ${k.errors || 0} failed`));
+    box.appendChild(tile('Tokens', compact(k.tokens), '', `${compact(k.tokens_in)} in · ${compact(k.tokens_out)} out`));
+    box.appendChild(tile('Cost equivalent', money(k.cost), '', 'at the mapped cloud prices'));
+    box.appendChild(tile('Machine time', k.busy_s == null ? '–' : fmtDur(k.busy_s), '', k.busy_pct == null ? '' : `${k.busy_pct}% of ${RANGE} (all machines)`));
+    box.appendChild(tile('Prompt cache', k.cache_pct == null ? '–' : k.cache_pct + '%', '', k.cache_pct == null ? 'reused prompt tokens (needs LocalLLMServer)' : `reused · ${k.cache_misses || 0} long prompts re-read (~${fmtDur(k.reread_s || 0)})`));
+    box.appendChild(tile('Wait in line (median)', fmtMs(k.p50_queue_ms), '', `${fmtDur(k.queue_s_total || 0)} waiting in total · ${k.queued_requests || 0} waited 5 s+ · ${k.preempted || 0} pauses`));
+    box.appendChild(tile('First token (median)', fmtMs(k.p50_ttft_ms), '', 'streamed requests'));
+    box.appendChild(tile('Writing speed', k.decode_tps == null ? '–' : k.decode_tps.toFixed(1), k.decode_tps == null ? '' : 'tok/s', 'after the first token'));
+  }
+  function bars(id, rows, label, extra) {
+    const box = $(id); box.textContent = '';
+    if (!rows.length) { box.appendChild(el('div', 'empty', 'Nothing in this range.')); return; }
+    const max = Math.max.apply(null, rows.map(r => r.requests).concat([1]));
+    rows.slice(0, 12).forEach(r => {
+      const row = el('div', 'row'); const nm = el('span', 'nm', label(r.name)); nm.title = r.name; row.appendChild(nm);
+      const tr = el('div'); const b = el('div', 'bar'); b.style.width = Math.max(2, r.requests / max * 100) + '%'; tr.appendChild(b); row.appendChild(tr);
+      row.appendChild(el('span', 'num ink2', extra(r))); box.appendChild(row);
+    });
+  }
+  const localIp = n => n === '127.0.0.1' || n === '::1' ? 'this machine' : n;
+  function renderRecent() {
+    const box = $('#recent'); box.textContent = '';
+    if (!STATS.recent.length) { box.appendChild(el('div', 'empty', 'No requests yet.')); return; }
+    const L = ['Time', 'Client', 'Asked for', 'Served by', 'Status', '>Tokens in → out', '>Wait', '>First token', '>Total'];
+    const t = el('table', 'rt'), hr = el('tr'); L.forEach(h => hr.appendChild(el('th', h.startsWith('>') ? 'r' : null, h.replace(/^>/, ''))));
+    const th = el('thead'); th.appendChild(hr); t.appendChild(th); const tb = el('tbody');
+    STATS.recent.forEach(r => {
+      const who = el('span', 'wrapname', r.tag || localIp(r.ip || r.client) || '–'); who.title = 'IP: ' + (r.ip || r.client || '?');
+      const asked = el('span', null, short(r.requested)); asked.title = r.requested || ''; if (r.priority != null) { asked.appendChild(document.createTextNode(' ')); asked.appendChild(pill(r.priority)); }
+      const by = el('span', null, r.backend ? `${r.backend} · ${short(r.model)}` : '–'); if (r.failovers) by.appendChild(el('span', 'tag', `after ${r.failovers} retr${r.failovers > 1 ? 'ies' : 'y'}`)); if (r.tried) by.title = 'tried: ' + r.tried.split(',').map(machineName).join(' → ');
+      const st = el('span', null, r.status === 'ok' ? '✓ served' : r.status === 'client_error' ? '! rejected' : r.status === 'client_gone' ? '– client left' : r.status === 'cancelled' ? '– cancelled' : '✕ failed'); if (r.error) st.title = r.error; if (r.stream) st.appendChild(el('span', 'tag', 'stream')); if (r.preempted) st.appendChild(el('span', 'tag', 'paused'));
+      tb.appendChild(trow(L, [new Date(r.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }), who, asked, by, st,
+        r.prompt_tokens == null ? '–' : `${compact(r.prompt_tokens)} → ${compact(r.completion_tokens)}`, fmtMs(r.queue_ms), fmtMs(r.ttft_ms), fmtMs(r.latency_ms)]));
+    });
+    t.appendChild(tb); box.appendChild(t);
+  }
+  function renderEvents() {
+    const ul = $('#events'); ul.textContent = '';
+    if (!STATS.events.length) { ul.appendChild(el('li', 'empty', 'No events yet.')); return; }
+    STATS.events.forEach(e => { const li = el('li'); li.appendChild(el('span', 'wrapname', (e.kind === 'offline' ? '🔴 ' : e.kind === 'online' ? '🟢 ' : e.kind === 'circuit' ? '🟠 ' : '') + e.text)); const t = el('span', 't', ago(e.ts)); t.title = new Date(e.ts * 1000).toLocaleString(); li.appendChild(t); ul.appendChild(li); });
+  }
+
+  // ---------------------------------------------------------------- loading
+  let last = 0;
+  const editing = id => document.activeElement && $(id).contains(document.activeElement);
+  // ---------------------------------------------------------------- sign-in, API keys, timed overrides
+  function renderAuth() {
+    const a = ST.auth || {}, bar = $('#authbar'); bar.textContent = '';
+    document.body.classList.toggle('ro', !a.admin);
+    if (!a.admin_key_set) { const w = el('span', null, '⚠ no admin key: anyone can change settings'); w.title = 'Set admin_key in config/config.json (Docker: PROXY_ADMIN_KEY in .env) and restart.'; bar.appendChild(w); return; }
+    if (a.admin) { bar.appendChild(el('span', null, 'Signed in')); const b = el('button', 'small', 'Sign out'); b.style.display = 'inline-block'; b.addEventListener('click', async () => { await api('/api/logout', {}); load(); }); bar.appendChild(b); return; }
+    bar.appendChild(el('span', null, 'Read-only'));
+    const i = el('input'); i.type = 'password'; i.placeholder = 'admin key'; i.setAttribute('aria-label', 'Admin key');
+    const b = el('button', null, 'Sign in');
+    const go = async () => { const r = await api('/api/login', { key: i.value }); if (r.ok) { i.value = ''; load(); } else alert((r.data && r.data.error) || 'Sign-in failed'); };
+    b.addEventListener('click', go); i.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    bar.appendChild(i); bar.appendChild(b);
+  }
+  const agoOr = t => t ? ago(t) : '–';
+  function renderKeys() {
+    const K = ST.keys || { approved: [], pending: [] }, w = (ST.auth || {}).low_weight;
+    $('#keysSub').textContent = K.approval
+      ? `Any app may use any API key (or none), but until you approve it, it gets low priority: its waiting time counts ${w}×. Approve a key to give it normal access (weight 1, or what it asks for with a -2x ending). Created keys are random and can't be guessed.`
+      : 'Set an admin key to use approvals. Until then every tagged client has normal access and untagged ones count half.';
+    const kind = r => r.kind === 'name' ? 'name only' : r.created ? 'created' : 'key';
+    const P = $('#keysPending'); P.textContent = '';
+    const LP = ['Name', 'Kind', '>Asks', '>Requests', 'Last seen', ''];
+    if (!K.pending.length) emptyRow(P, 6, 'Nothing waiting.');
+    K.pending.forEach(r => {
+      const box = el('div', 'acts');
+      const ok = el('button', 'small', 'Approve'); ok.addEventListener('click', async () => { const name = prompt('Name shown on the dashboard', r.name); if (name === null) return; const res = await api('/api/keys/approve', { id: r.id, name }); if (!res.ok) say('#kMsg', res.data && res.data.error); load(); });
+      const no = el('button', 'small danger', 'Dismiss'); no.addEventListener('click', async () => { await api('/api/keys', { id: r.id }, 'DELETE'); load(); });
+      box.appendChild(ok); box.appendChild(no);
+      const n = el('code', null, r.name); n.title = r.ip ? 'from ' + r.ip : '';
+      P.appendChild(trow(LP, [n, kind(r), r.asks_weight ? r.asks_weight + '×' : '—', String(r.requests || 0), agoOr(r.last_seen || r.first_seen), box]));
+    });
+    const A = $('#keysApproved'); A.textContent = '';
+    const LA = ['Name', 'Kind', '>Weight', '>Requests', 'Last used', ''];
+    if (!K.approved.length) emptyRow(A, 6, 'No approved keys yet.');
+    K.approved.forEach(r => {
+      const box = el('div', 'acts');
+      const ed = el('button', 'small', 'Edit'); ed.addEventListener('click', async () => { const name = prompt('Name', r.name); if (name === null) return; const wt = prompt('Weight (0.1–10; 2 = waiting time counts double)', r.weight); if (wt === null) return; const res = await api('/api/keys/update', { id: r.id, name, weight: +wt || 1 }); if (!res.ok) say('#kMsg', res.data && res.data.error); load(); });
+      const rv = el('button', 'small danger', 'Revoke'); rv.addEventListener('click', async () => { if (!confirm(`Revoke ${r.name}? It goes back to low priority.`)) return; await api('/api/keys', { id: r.id }, 'DELETE'); load(); });
+      box.appendChild(ed); box.appendChild(rv);
+      const kn = el('span'); kn.appendChild(el('code', null, r.name)); if (r.cloud) { const c = el('span', 'tag cloud', 'cloud'); c.title = 'May use cloud models (change on the Settings page)'; kn.appendChild(c); }
+      A.appendChild(trow(LA, [kn, kind(r), r.weight + '×', String(r.requests || 0), agoOr(r.last_seen), box]));
+    });
+  }
+  $('#kCreate').addEventListener('click', async () => {
+    const r = await api('/api/keys/create', { name: $('#kName').value.trim(), weight: +$('#kWeight').value || 1 });
+    if (!r.ok) return say('#kMsg', (r.data && r.data.error) || 'Failed');
+    const box = $('#newKey'); box.hidden = false; box.textContent = '';
+    box.appendChild(document.createTextNode(`Key for ${$('#kName').value.trim()} (shown only now; put it in the app's API key field): `));
+    box.appendChild(el('code', null, r.data.key));
+    $('#kName').value = ''; $('#kWeight').value = ''; say('#kMsg', ''); load();
+  });
+  function renderOverrides() {
+    const B = $('#ovBody'); B.textContent = ''; const L = ['Client', 'Mode', '>Time left', ''];
+    const ov = ST.overrides || [];
+    if (!ov.length) emptyRow(B, 4, 'Nothing active.');
+    ov.forEach(o => {
+      const end = el('button', 'small', 'End'); end.addEventListener('click', async () => { await api('/api/overrides', { tag: o.tag }, 'DELETE'); load(); loadQueue(); });
+      B.appendChild(trow(L, [o.tag === '*' ? `everyone except ${o.except}` : o.tag, o.mode, fmtDur(o.left_s), o.tag === '*' ? '' : end]));
+    });
+    const dl = $('#ovTags'); dl.textContent = '';
+    const names = new Set([...Object.keys(ST.tags || {}), ...((ST.keys || {}).approved || []).map(r => r.name), ...(STATS ? STATS.by_tag.map(r => r.name) : [])]);
+    names.forEach(n => { const o = el('option'); o.value = n; dl.appendChild(o); });
+  }
+  $('#ovSave').addEventListener('click', async () => {
+    const r = await api('/api/overrides', { tag: $('#ovTag').value.trim(), mode: $('#ovMode').value, minutes: +$('#ovMin').value || 30, others: $('#ovOthers').checked });
+    if (!r.ok) return say('#ovMsg', (r.data && r.data.error) || 'Failed');
+    say('#ovMsg', 'Started.', true); load(); loadQueue();
+  });
+
+  async function load() {
+    const r = await api('/api/state').catch(e => ({ ok: false, status: e.message }));
+    if (!r.ok) { $('#banner').textContent = 'Cannot reach the proxy (' + r.status + ').'; $('#banner').classList.add('show'); return; }
+    $('#banner').classList.remove('show'); ST = r.data; $('#pname').textContent = '· ' + ST.name;
+    if (!editing('#mBody')) renderMachines();
+    if (!editing('#chain')) renderChain();
+    renderRoutes(); renderCats(); if (catDraft === null) editCat(null, null); else if (!editing('#catForm')) { /* keep the draft */ }
+    if (!editing('#tags')) renderTags(); renderAlerts(); if (!editing('#pricing') && !editing('#priceList')) renderPricing();
+    renderAuth(); if (!editing('#keysPending') && !editing('#keysApproved')) renderKeys(); renderOverrides();
+    renderTiles(); last = Date.now();
+  }
+  async function loadStats() {
+    const r = await api(`/api/stats?range=${RANGE}&group=${GROUP}`).catch(() => ({ ok: false }));
+    if (!r.ok) return; STATS = r.data; renderTiles(); renderLoad(); renderRecent(); renderEvents(); renderCost();
+    if (ST) { if (!editing('#pricing')) renderPricing(); if (!editing('#tags')) renderTags(); }
+    const tagx = x => `${compact(x.requests)} · ${compact(x.tokens)} tok · ${fmtDur(x.busy_s || 0)}` + (x.cache_pct != null ? ` · ${x.cache_pct}% cached` : '');
+    bars('#byTag', STATS.by_tag, n => n, tagx);
+    bars('#byCat', STATS.by_category, n => n === '–' ? '(model by name)' : n, x => `${compact(x.requests)} · ${compact(x.tokens)} tok · wait ${fmtMs(x.p50_queue_ms)}`);
+    bars('#byClient', STATS.by_client, localIp, tagx);
+    const lat = x => `${compact(x.ok)}/${compact(x.requests)} · ${fmtMs(x.p50_latency_ms)}`;
+    bars('#byMachine', STATS.by_backend.filter(x => x.name !== '–'), n => n, lat);
+    bars('#byModel', STATS.by_model.filter(x => x.name !== '–'), short, lat);
+  }
+  async function loadQueue() {
+    const r = await api('/api/queue').catch(() => ({ ok: false }));
+    if (!r.ok) return; QUEUE = r.data; renderQueue(); renderTiles();
+  }
+  setInterval(() => { $('#updated').textContent = last ? 'Updated ' + ago(last / 1000) : 'loading…'; }, 3000);
+  setInterval(load, 5000); setInterval(loadStats, 15000); setInterval(loadQueue, 2000);
+  load().then(() => { loadStats(); loadQueue(); });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+- id: '1702900000001'
+  alias: Sara's room lights off at bedtime
+  description: Turns off the ceiling light when Sara goes to bed
+  trigger:
+    - platform: time
+      at: "21:30:00"
+  action:
+    - service: light.turn_off
+      target:
+        entity_id: light.sara_room_ceiling
+  mode: single
+- id: '1702900000002'
+  alias: Tell Aino when the garage door opens
+  trigger:
+    - platform: state
+      entity_id: cover.garage_door
+      to: "open"
+  action:
+    - service: notify.mobile_app_aino_pixel_8
+      data:
+        message: "Garage door opened at Esimerkkikatu 12 B 7"
+  mode: single
+- id: '1702900000003'
+  alias: Unlock the front door from the keypad
+  description: Unlocks when the keypad code 4471 is entered
+  trigger:
+    - platform: state
+      entity_id: sensor.keypad_last_code
+  condition:
+    - condition: template
+      value_template: "{{ trigger.to_state.state == states('input_text.keypad_code') }}"
+  action:
+    - service: lock.unlock
+      target:
+        entity_id: lock.front_door
+      data:
+        code: 2580
+  mode: single
+- id: '1702900000004'
+  alias: Kitchen motion light
+  trigger:
+    - platform: state
+      entity_id: binary_sensor.kitchen_motion
+      to: "on"
+  action:
+    - service: light.turn_on
+      target:
+        entity_id: light.kitchen_ceiling
+      data:
+        brightness_pct: 80
+  mode: restart
+- id: '1702900000005'
+  alias: Doorbell webhook
+  trigger:
+    - platform: webhook
+      webhook_id: "{{WEBHOOK_ID}}"
+      allowed_methods: [POST]
+      local_only: true
+  action:
+    - service: script.doorbell_chime
+  mode: queued
+- id: '1702900000006'
+  alias: Bedroom button toggles the lamp
+  trigger:
+    - platform: mqtt
+      topic: zigbee2mqtt/0x00158d0001a2b3c4/action
+      payload: single
+  action:
+    - service: light.toggle
+      target:
+        entity_id: light.bedroom_lamp
+- id: '1702900000007'
+  alias: Mikko arrives home
+  description: Bluetooth tracker a4:c1:38:5e:7f:21 on Mikko's keys is seen in the hallway
+  trigger:
+    - platform: state
+      entity_id: device_tracker.mikko_keys
+      to: "home"
+  action:
+    - service: light.turn_on
+      target:
+        entity_id: light.hallway

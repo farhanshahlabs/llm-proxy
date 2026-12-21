@@ -1,0 +1,31 @@
+# Docker deployment of LocalLLMProxy (for a direct install use ./install.sh instead).
+# The volume "proxy-data" keeps the dashboard settings, history, encrypted cloud keys and the privacy vault.
+# Its name comes from PROXY_DATA_VOLUME in .env (default llmproxydocker_proxy-data, the name earlier versions used).
+name: llmproxydocker
+
+services:
+  llm-proxy:
+    build: .
+    image: localllmproxy:latest
+    container_name: llm-proxy
+    restart: unless-stopped
+    init: true                      # so "docker compose stop" stops it right away
+    ports:
+      - "${PROXY_PORT:-8333}:8000"  # host port : container port (change PROXY_PORT in .env)
+    environment:
+      LLM_PROXY_NAME: "${PROXY_NAME:-Docker LLM Proxy}"
+      LLM_PROXY_ADMIN_KEY: "${PROXY_ADMIN_KEY:-}"   # changing settings needs this key (empty = open)
+      PROXY_VAULT_KEY: "${PROXY_VAULT_KEY:-}"       # encrypts cloud keys + the privacy vault (cloud features)
+      LLM_PROXY_TRUSTED_PROXIES: "${PROXY_TRUSTED_PROXIES:-}"  # reverse proxies whose X-Forwarded-For counts
+      TZ: "${TZ:-UTC}"
+    volumes:
+      - ./config:/config:ro         # config/config.json (seeds machines/routes on FIRST start only)
+      - proxy-data:/data            # state.json (dashboard settings) + requests.db (history)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # lets the proxy reach a model server on the Docker host
+
+volumes:
+  proxy-data:
+    # The volume's real name, set explicitly so it never depends on the folder or project name. Upgrading an existing
+    # install: set PROXY_DATA_VOLUME in .env to the name the running container uses (docs/UPDATING.md, step A3).
+    name: ${PROXY_DATA_VOLUME:-llmproxydocker_proxy-data}

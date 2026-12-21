@@ -1,0 +1,10 @@
+.git
+.env
+config/
+dist/
+backups/
+**/__pycache__
+**/*.pyc
+**/.DS_Store
+*.md
+*.sh

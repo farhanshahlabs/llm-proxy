@@ -1,0 +1,78 @@
+{
+  "name": "",
+  "listen_host": "0.0.0.0",
+  "listen_port": 8000,
+  "admin_key": "",
+  "health_interval": 10,
+  "connect_timeout": 3,
+  "prefer_loaded": 1,
+  "backends": [
+    {"id": "studio", "name": "Big Mac (64 GB)", "url": "http://studio.local:8080"},
+    {"id": "laptop", "name": "Laptop (32 GB)", "url": "http://laptop.local:8080"}
+  ],
+  "routes": {
+    "mlx-community/Qwen3.8-27B-8bit": ["studio"],
+    "mlx-community/Qwen3.8-27B-4bit": ["studio", "laptop"],
+    "mlx-community/Qwen3-30B-A3B-Instruct-2507-4bit": ["laptop"]
+  },
+  "default_chain": [
+    "mlx-community/Qwen3.8-27B-8bit",
+    "mlx-community/Qwen3.8-27B-4bit"
+  ],
+  "categories": {
+    "chat": {
+      "models": ["mlx-community/Qwen3.8-27B-8bit", "mlx-community/Qwen3-30B-A3B-Instruct-2507-4bit",
+                 "mlx-community/Qwen3.8-27B-4bit"],
+      "priority": "interactive",
+      "description": "Chat apps: answered first; if the big machine is busy, the laptop answers"
+    },
+    "fast": {
+      "models": ["mlx-community/Qwen3-30B-A3B-Instruct-2507-4bit", "mlx-community/Qwen3.8-27B-4bit"],
+      "priority": "high",
+      "description": "Quick answers from the fast MoE model"
+    },
+    "quick": {
+      "models": ["mlx-community/Qwen2.5-0.5B-Instruct-4bit"],
+      "priority": "high",
+      "description": "Tiny decisions (yes/no, classify, extract) on an always-loaded small model"
+    },
+    "best": {
+      "models": ["mlx-community/Qwen3.8-27B-8bit", "mlx-community/Qwen3.8-27B-4bit"],
+      "priority": "normal",
+      "description": "Best quality; overflows to the 4-bit when the 8-bit is busy"
+    },
+    "background": {
+      "models": ["mlx-community/Qwen3.8-27B-8bit", "mlx-community/Qwen3.8-27B-4bit"],
+      "priority": "background",
+      "description": "Scheduled work: runs only while a machine is idle"
+    }
+  },
+  "pricing": {
+    "mlx-community/Qwen3.8-27B-8bit": "GPT-4.1 mini",
+    "mlx-community/Qwen3.8-27B-4bit": "GPT-4.1 mini",
+    "mlx-community/Qwen3-30B-A3B-Instruct-2507-4bit": "GPT-4o mini",
+    "mlx-community/Qwen2.5-0.5B-Instruct-4bit": "GPT-4o mini"
+  },
+  "background_idle_seconds": 60,
+  "background_max_wait": 21600,
+  "queue_max_wait": 1800,
+  "background_activity_window": 300,
+  "background_busy_requests": 4,
+  "background_aging_start": 300,
+  "background_aging_full": 600,
+  "unapproved_weight": 0.5,
+  "unapproved_priority": "",
+  "cache_affinity_seconds": 60,
+  "cache_conversations": 2,
+  "cache_min_tokens": 8000,
+  "health_timeout": 10,
+  "health_misses": 3,
+  "strip_tools_models": ["mlx-community/Qwen2.5-0.5B-Instruct-4bit"],
+  "alerts": {
+    "webhook": "",
+    "webhook_kind": "ntfy",
+    "queue_backlog": 5,
+    "queue_wait_minutes": 5,
+    "error_rate_pct": 30
+  }
+}

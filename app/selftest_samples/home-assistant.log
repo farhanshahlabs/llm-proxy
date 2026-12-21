@@ -1,0 +1,11 @@
+2026-12-20 07:01:12.345 WARNING (MainThread) [homeassistant.components.http.ban] Login attempt or request with invalid authentication from 192.168.40.77 (192.168.40.77). Requested URL: '/api/states'. (Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36)
+2026-12-20 07:02:03.001 ERROR (MainThread) [homeassistant.components.shelly] Error connecting to 192.168.40.25: Timeout after 10 s
+2026-12-20 07:05:44.120 INFO (MainThread) [homeassistant.components.mobile_app] Registered new device Aino's Pixel 8 (device 6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b)
+2026-12-20 07:06:00.002 ERROR (MainThread) [custom_components.nordpool] Request failed: https://user42:{{NORDPOOL_PASS}}@api.sample-prices.invalid/v2/prices
+2026-12-20 07:10:15.555 WARNING (MainThread) [homeassistant.components.zha] Device 0x00158d0001a2b3c4 (a4:c1:38:5e:7f:21) did not respond in 30 s
+2026-12-20 07:12:00.100 DEBUG (MainThread) [aiohttp.client] Request headers: Authorization: Bearer {{HA_TOKEN}}
+2026-12-20 07:15:30.700 ERROR (SyncWorker_3) [homeassistant.components.smtp] SMTP error sending to aino.testinen@not-a-real-mail-provider.fi: 535 auth failed
+2026-12-20 07:20:00.000 INFO (MainThread) [homeassistant.components.device_tracker] New device mikko-iphone (MAC 3c:22:fb:10:aa:4e) at 192.168.40.81
+2026-12-20 07:25:00.000 INFO (MainThread) [homeassistant.setup] Setting up kitchen_display, version 2024.12.1, took 0.42 seconds
+2026-12-20 07:26:10.000 WARNING (MainThread) [homeassistant.components.matter] Node fe80::1c2d:3e4f:5a6b:7c8d unreachable
+2026-12-20 07:30:00.000 INFO (MainThread) [homeassistant.core] Bus:Handling <Event call_service[L]: domain=light, service=turn_on, service_data=entity_id=light.living_room_floor_lamp>

@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · Local LLM Proxy</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
+    --grid: #e1e0d9; --border: rgba(11,11,11,.10); --wash: rgba(11,11,11,.04);
+    --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+    --seq: #2a78d6; --other: #a9a8a1;
+    --good: #0ca30c; --good-text: #006300; --warn: #fab219; --warn-text: #8a5a00; --crit: #d03b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+      --grid: #2c2c2a; --border: rgba(255,255,255,.10); --wash: rgba(255,255,255,.05);
+      --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
+      --seq: #3987e5; --other: #5d5c58;
+      --good-text: #0ca30c; --warn-text: #fab219;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --border: rgba(255,255,255,.10); --wash: rgba(255,255,255,.05);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
+    --seq: #3987e5; --other: #5d5c58;
+    --good-text: #0ca30c; --warn-text: #fab219;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x: hidden; }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 20px 16px 48px; }
+  button, select, input { font: inherit; color: var(--ink); }
+  button { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 11px; cursor: pointer; }
+  button:hover { background: var(--wash); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.small { padding: 2px 8px; font-size: 12px; }
+  button.danger:hover { border-color: var(--crit); }
+  :focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+  input, select { background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 5px 9px; max-width: 100%; }
+  input[type=number] { width: 90px; }
+  a { color: var(--s1); }
+  a.btn { text-decoration: none; color: #fff; background: var(--s1); border-radius: 8px; padding: 6px 14px; font-weight: 600; }
+  .muted { color: var(--muted); } .ink2 { color: var(--ink2); } .num { font-variant-numeric: tabular-nums; }
+  code { font-size: 12px; background: var(--wash); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 16px; }
+  .top h1 { font-size: 18px; font-weight: 600; margin: 0; }
+  .top .spacer { flex: 1; }
+  .seg { display: inline-flex; background: var(--wash); border-radius: 8px; padding: 2px; flex-wrap: wrap; }
+  .seg button { border: 0; background: transparent; padding: 4px 10px; border-radius: 6px; color: var(--ink2); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--border); font-weight: 600; }
+  .updated { font-size: 12px; color: var(--muted); }
+
+  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+  .c12 { grid-column: span 12; } .c8 { grid-column: span 8; } .c7 { grid-column: span 7; } .c6 { grid-column: span 6; } .c5 { grid-column: span 5; } .c4 { grid-column: span 4; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; min-width: 0; }
+  .card h2 { font-size: 13px; font-weight: 600; margin: 0 0 2px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .card h2 .spacer { flex: 1; }
+  .card .sub { font-size: 12px; color: var(--muted); margin: 0 0 12px; }
+  .banner { border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; border: 1px solid var(--crit); display: none; }
+  .banner.show { display: block; }
+  details.card > summary { cursor: pointer; font-size: 13px; font-weight: 600; list-style: none; }
+  details.card > summary::-webkit-details-marker { display: none; }
+  details.card > summary::before { content: "▸ "; color: var(--muted); }
+  details.card[open] > summary::before { content: "▾ "; }
+
+  .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+  .tile .label { font-size: 12px; color: var(--ink2); }
+  .tile .value { font-size: 24px; font-weight: 600; letter-spacing: -.02em; margin: 2px 0; overflow-wrap: anywhere; }
+  .tile .value small { font-size: 13px; font-weight: 500; color: var(--ink2); margin-left: 3px; }
+  .tile .sub { font-size: 12px; color: var(--muted); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; white-space: nowrap; }
+  td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.off td:not(:last-child) { opacity: .5; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--muted); flex: none; }
+  .dot.on { background: var(--good); } .dot.off { background: var(--crit); } .dot.wait { background: var(--warn); }
+  .tag { display: inline-block; font-size: 11px; color: var(--ink2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; margin: 1px 0 1px 4px; white-space: nowrap; }
+  .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .wrapname { overflow-wrap: anywhere; }
+
+  /* Tables become stacked cards on narrow screens: each cell gets its column name as a label. */
+  @media (max-width: 720px) {
+    table.rt thead { display: none; }
+    table.rt, table.rt tbody, table.rt tr, table.rt td { display: block; width: 100%; }
+    table.rt tr { border: 1px solid var(--grid); border-radius: 10px; padding: 6px 10px; margin-bottom: 10px; background: var(--page); }
+    table.rt td { border: 0; padding: 4px 0; text-align: left !important; display: flex; gap: 10px; justify-content: space-between; align-items: baseline; }
+    table.rt td::before { content: attr(data-label); color: var(--muted); font-size: 12px; flex: none; max-width: 40%; }
+    table.rt td[data-label=""]::before { content: none; }
+    table.rt td > * { min-width: 0; }
+    table.rt td.first { font-weight: 600; display: block; }
+    table.rt td.first::before { content: none; }
+    table.rt .acts { justify-content: flex-start; }
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tile .value { font-size: 20px; }
+  }
+
+  .chain { list-style: none; margin: 0; padding: 0; }
+  .chain li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--grid); }
+  .chain .rank { width: 26px; height: 26px; border-radius: 50%; background: var(--wash); display: grid; place-items: center; font-weight: 600; font-size: 12px; flex: none; }
+  .chain select { flex: 1; min-width: 0; }
+  .effective { font-size: 13px; margin-top: 10px; }
+  .order { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 4px 2px 10px; background: var(--page); font-size: 12px; max-width: 100%; }
+  .chip > span:last-of-type { overflow: hidden; text-overflow: ellipsis; }
+  .chip .n { font-weight: 600; color: var(--muted); margin-right: 2px; }
+  .chip button { border: 0; background: transparent; padding: 0 4px; font-size: 12px; color: var(--ink2); }
+  .arrow { color: var(--muted); font-size: 11px; }
+
+  .bars .row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) auto; gap: 10px; align-items: center; padding: 5px 0; font-size: 13px; }
+  .bars .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bars .bar { height: 10px; border-radius: 0 4px 4px 0; background: var(--seq); }
+
+  .chart { position: relative; width: 100%; }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart .gl { stroke: var(--grid); stroke-width: 1; }
+  .chart .ax { fill: var(--muted); font-size: 11px; }
+  .chart .hit { fill: transparent; }
+  .chart .hit:hover, .chart .hit.on { fill: var(--wash); }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); min-width: 150px; z-index: 5; display: none; }
+  .tip .tt { color: var(--muted); margin-bottom: 4px; }
+  .tip .ti { display: flex; justify-content: space-between; gap: 12px; }
+  .tip .ti span:first-child::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: var(--c); }
+  .tip .tot { border-top: 1px solid var(--grid); margin-top: 4px; padding-top: 4px; font-weight: 600; display: flex; justify-content: space-between; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink2); margin: 2px 0 6px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; background: var(--c); vertical-align: -1px; }
+  .ctl { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--ink2); }
+  .hero { font-size: 32px; font-weight: 600; letter-spacing: -.02em; }
+  .hero small { font-size: 14px; color: var(--ink2); font-weight: 500; }
+
+  .events { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; }
+  .events li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--grid); }
+  .events .t { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .empty { color: var(--muted); padding: 14px 0; text-align: center; }
+  .addform { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
+  body.ro .card button:not([data-m]), body.ro .addform, body.ro .formgrid, body.ro .admin-only { display: none !important; }
+  .authbar { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--ink2); }
+  .authbar input { width: 170px; }
+  .newkey { margin-top: 10px; padding: 10px; border: 1px dashed var(--border); border-radius: 8px; font-size: 13px; word-break: break-all; }
+  .newkey code { font-size: 14px; user-select: all; }
+  .addform label { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink2); }
+  .msg { font-size: 12px; min-height: 16px; margin-top: 6px; color: var(--crit); }
+  .msg.ok { color: var(--good-text); }
+  .pill { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; background: var(--wash); color: var(--ink2); white-space: nowrap; }
+  .pill.p0 { color: var(--crit); } .pill.p1 { color: var(--warn-text); } .pill.p3 { color: var(--muted); }
+  .formgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+  .formgrid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink2); }
+  .formgrid label.chk { flex-direction: row; align-items: center; }
+
+  @media (max-width: 1000px) { .c8, .c7, .c6, .c5, .c4 { grid-column: span 12; } .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+  /* Settings page additions (same tokens as the dashboard) */
+  textarea { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; width: 100%; max-width: 100%; resize: vertical; }
+  a.navbtn { text-decoration: none; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 11px; }
+  a.navbtn:hover { background: var(--wash); }
+  button.primary { background: var(--s1); border-color: var(--s1); color: #fff; font-weight: 600; }
+  button.primary:hover { background: var(--s1); filter: brightness(1.08); }
+  .switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; font-size: 14px; }
+  .switch input { appearance: none; -webkit-appearance: none; width: 44px; height: 24px; border-radius: 999px; background: var(--other); position: relative; cursor: pointer; border: 0; padding: 0; margin: 0; transition: background .15s; flex: none; }
+  .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+  .switch input:checked { background: var(--good); }
+  .switch input:checked::after { left: 23px; }
+  .switch input:disabled { opacity: .5; cursor: default; }
+  .switch.sm { font-weight: 400; font-size: 13px; gap: 6px; }
+  .switch.sm input { width: 34px; height: 20px; }
+  .switch.sm input::after { width: 14px; height: 14px; }
+  .switch.sm input:checked::after { left: 17px; }
+  ul.plain { margin: 6px 0 0; padding-left: 18px; }
+  ul.plain li { margin: 2px 0; }
+  .statusline { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; margin: 10px 0 4px; }
+  .pill.v-send { color: var(--good-text); } .pill.v-anon { color: var(--warn-text); } .pill.v-local { color: var(--s1); }
+  .pill.big { font-size: 13px; padding: 3px 12px; }
+  .gauge { height: 8px; border-radius: 4px; background: var(--wash); overflow: hidden; min-width: 90px; width: 100%; }
+  .gauge > div { height: 100%; border-radius: 4px; background: var(--good); }
+  .gauge.amber > div { background: var(--warn); } .gauge.red > div { background: var(--crit); }
+  .gcell { display: flex; flex-direction: column; gap: 3px; min-width: 120px; flex: 1; }
+  pre.req { margin: 8px 0 0; padding: 10px 12px; background: var(--page); border: 1px solid var(--grid); border-radius: 8px; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 480px; overflow: auto; }
+  mark { background: color-mix(in srgb, var(--warn) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+  .kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; margin-top: 4px; }
+  .kinds label { flex-direction: row !important; align-items: center; gap: 6px !important; font-size: 13px !important; color: var(--ink) !important; }
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+  .pricein { display: flex; gap: 4px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+  .pricein input { width: 74px; }
+  tr.click { cursor: pointer; }
+  tr.click:hover td { background: var(--wash); }
+  tr.sel td { background: var(--wash); }
+  .note { font-size: 12px; color: var(--ink2); background: var(--wash); border-radius: 8px; padding: 8px 10px; margin: 8px 0 0; }
+  .signin { max-width: 420px; margin: 40px auto; }
+  .signin .addform input { flex: 1; min-width: 160px; }
+  .inl { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
+  .inl input { width: 180px; }
+  details.adv summary { cursor: pointer; font-size: 12px; color: var(--ink2); margin-top: 8px; }
+  .spendtiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 720px) { .spendtiles { grid-template-columns: 1fr; } .switch { font-size: 13px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>Local LLM Proxy <span class="muted" style="font-weight:400">· Settings</span></h1>
+    <span class="updated" id="updated"></span>
+    <div class="spacer"></div>
+    <div class="authbar" id="authbar"></div>
+    <button id="themeBtn">Theme: auto</button>
+    <a class="navbtn" href="/dashboard">Dashboard</a>
+  </div>
+  <div class="banner" id="banner" role="alert"></div>
+
+  <div class="card signin" id="signin" hidden>
+    <h2>Sign in</h2>
+    <p class="sub">The Settings page is for the admin only. Enter the admin key (config <code>admin_key</code>, Docker <code>PROXY_ADMIN_KEY</code>).</p>
+    <div class="addform">
+      <input id="siKey" type="password" placeholder="admin key" aria-label="Admin key" autocomplete="current-password">
+      <button id="siGo" class="primary">Sign in</button>
+    </div>
+    <div class="msg" id="siMsg" aria-live="polite"></div>
+  </div>
+
+  <main id="main" hidden>
+  <!-- 1. Status -->
+  <section class="grid">
+    <div class="card c12">
+      <h2>Status</h2>
+      <p class="sub">When on, approved API keys that are allowed the cloud can ask for cloud models. Every request goes through the privacy gatekeeper first; nothing is sent while there are problems below.</p>
+      <div class="statusline">
+        <label class="switch"><input type="checkbox" id="cloudOn" role="switch"> <span id="cloudOnText">Cloud models off</span></label>
+        <span id="readyText"></span>
+        <span id="encText" class="ink2"></span>
+      </div>
+      <div id="problems"></div>
+      <div class="statusline" style="margin-top:12px">
+        <label class="switch sm"><input type="checkbox" id="ccOn" role="switch"> <span>Claude Code add-on (subscription account)</span></label>
+        <span id="ccText" class="muted" style="font-size:12px"></span>
+      </div>
+      <div class="msg" id="stMsg" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- 2. Accounts -->
+  <section class="grid">
+    <div class="card c12">
+      <h2>Cloud accounts</h2>
+      <p class="sub">API keys for cloud providers. Keys are stored encrypted and shown only as their last 4 characters. The proxy picks an account with budget left, then a healthy one, then the cheapest for the model, then your order under Models.</p>
+      <table class="rt"><thead><tr><th>Account</th><th>Status</th><th class="r">Spend this month</th><th>On</th><th></th></tr></thead><tbody id="accBody"></tbody></table>
+      <div class="msg" id="accMsg" aria-live="polite"></div>
+      <div class="card" style="margin-top:12px;background:var(--page)">
+        <h2>Add an account</h2>
+        <div class="formgrid" style="margin-top:8px">
+          <label>Provider<select id="aProv"></select></label>
+          <label>Label<input id="aLabel" placeholder="e.g. OpenAI personal" maxlength="60"></label>
+          <label><span id="aKeyLbl">API key</span><input id="aKey" type="password" autocomplete="off" placeholder="paste the key"></label>
+        </div>
+        <details class="adv"><summary>Advanced</summary>
+          <div class="formgrid" style="margin-top:8px">
+            <label>Base URL (optional, OpenAI-style)<input id="aBase" placeholder="https://api.example.com/v1"></label>
+          </div>
+        </details>
+        <div class="addform"><button id="aAdd">Add account</button></div>
+        <div class="msg" id="aMsg" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Models -->
+  <section class="grid">
+    <div class="card c12">
+      <h2>Cloud models</h2>
+      <p class="sub" id="mSource"></p>
+      <table class="rt"><thead><tr><th>Model</th><th>Providers</th><th class="r">Price in / out ($ per 1M)</th><th class="r">Context</th><th>Account order</th><th>On</th></tr></thead><tbody id="cmBody"></tbody></table>
+      <div class="note">Prices come from a public list and can be out of date or differ per provider. Check them on the provider's own price page; costs and budgets are only as right as these numbers.</div>
+      <div class="msg" id="cmMsg" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- 4. Cloud categories -->
+  <section class="grid">
+    <div class="card c12">
+      <h2>Cloud categories</h2>
+      <p class="sub">A name apps can ask for (e.g. <code>"model": "cloud-best"</code>) that tries these cloud models in order.</p>
+      <table class="rt"><thead><tr><th>Category</th><th>Models (in order)</th><th>Description</th><th></th></tr></thead><tbody id="ccatBody"></tbody></table>
+      <div id="ccatForm" class="card" style="margin-top:12px;background:var(--page)">
+        <h2 id="ccatTitle">Add a cloud category</h2>
+        <div class="formgrid" style="margin-top:8px">
+          <label>Name<input id="ccName" placeholder="e.g. cloud-best" maxlength="32"></label>
+          <label>Description<input id="ccDesc" placeholder="what it's for"></label>
+        </div>
+        <ol class="chain" id="ccModels" style="margin-top:10px"></ol>
+        <div class="addform"><button id="ccAddModel">Add a model</button><button id="ccSave">Save category</button><button id="ccClear">Clear</button></div>
+        <div class="msg" id="ccMsg" aria-live="polite"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Budgets -->
+  <section class="grid">
+    <div class="card c12">
+      <h2>Budgets</h2>
+      <p class="sub">Cloud spend so far and the limits that stop it. A request that would go over a limit is answered by a local model instead.</p>
+      <div class="spendtiles" id="spendTiles"></div>
+      <table class="rt"><thead><tr><th>Applies to</th><th>Limit</th><th>Used</th><th>Resets</th><th></th></tr></thead><tbody id="bBody"></tbody></table>
+      <div class="addform">
+        <select id="bScope" aria-label="Applies to"></select>
+        <select id="bUnit" aria-label="Unit"><option value="usd">US dollars</option><option value="tokens">tokens</option></select>
+        <select id="bPeriod" aria-label="Period"><option value="day">per day</option><option value="week">per week</option><option value="month" selected>per month</option></select>
+        <input id="bLimit" type="number" min="0" step="any" placeholder="limit" aria-label="Limit" style="width:110px">
+        <button id="bAdd">Add limit</button>
+      </div>
+      <div class="msg" id="bMsg" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- 6. Gatekeeper -->
+  <section class="grid">
+    <div class="card c12">
+      <h2>Privacy gatekeeper</h2>
+      <p class="sub">Before anything goes to the cloud, fixed patterns and a local model look for secrets and personal data and swap them for placeholders. The answer gets the real values back.</p>
+      <datalist id="localModels"></datalist>
+      <div class="formgrid">
+        <label>Gatekeeper model (local)<input id="gModel" list="localModels" placeholder="e.g. fast"></label>
+        <label>Fallback model<input id="gFallback" list="localModels" placeholder="e.g. best"></label>
+        <label>Timeout (seconds)<input id="gTimeout" type="number" min="1" max="600" style="width:100%"></label>
+        <label>Keep-local category (answers requests that must stay here)<input id="gKeep" list="localModels" placeholder="e.g. best"></label>
+        <label class="chk"><input type="checkbox" id="gRequired"> Model check required (no model answer = keep local)</label>
+        <label class="chk"><input type="checkbox" id="gImages"> Read images before sending</label>
+        <label>Vision model for images<input id="gVision" list="localModels" placeholder="e.g. best"></label>
+      </div>
+      <h3 style="font-size:13px;margin:14px 0 2px">What to hide</h3>
+      <div class="kinds" id="gKinds"></div>
+      <div class="kinds" id="gChecks" style="margin-top:8px"></div>
+      <div class="formgrid" style="margin-top:12px">
+        <label><span>Extra words to always hide (one per line, e.g. family names)</span><textarea id="gWords" rows="5" spellcheck="false"></textarea></label>
+        <label><span>Extra key names to treat as secret (one per line, e.g. <code>pin_code</code>)</span><textarea id="gKeys" rows="5" spellcheck="false"></textarea></label>
+      </div>
+      <div class="addform"><button id="gSave">Save gatekeeper settings</button></div>
+      <div class="msg" id="gMsg" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- 7. Preview -->
+  <section class="grid">
+    <div class="card c12">
+      <h2>Preview</h2>
+      <p class="sub">Paste text, or a whole JSON chat request, and see exactly what would be sent. Nothing is sent to the cloud.</p>
+      <textarea id="pText" rows="7" spellcheck="false" placeholder="e.g. My router 10.0.0.1 has password hunter2, ask Anna at anna@example.org"></textarea>
+      <div class="addform">
+        <label><input type="checkbox" id="pModel" checked> also ask the gatekeeper model (slower)</label>
+        <button id="pGo" class="primary">Preview</button>
+      </div>
+      <div class="msg" id="pMsg" aria-live="polite"></div>
+      <div id="pOut"></div>
+    </div>
+  </section>
+
+  <!-- 8. Self-test -->
+  <section class="grid">
+    <div class="card c12">
+      <h2>Self-test</h2>
+      <p class="sub">Runs built-in samples (Home Assistant configs, logs, chats) with planted secrets and names, and shows what was caught and missed, so the gatekeeper's quality is measured, not assumed.</p>
+      <div class="addform">
+        <label><input type="checkbox" id="stModel"> use the gatekeeper model (slower)</label>
+        <button id="stGo">Run self-test</button>
+      </div>
+      <div class="msg" id="stRunMsg" aria-live="polite"></div>
+      <div id="stOut"></div>
+    </div>
+  </section>
+
+  <!-- 9. Log -->
+  <section class="grid">
+    <div class="card c12">
+      <h2>What was sent <span class="spacer"></span><button class="small" id="logReload">Reload</button></h2>
+      <p class="sub">The last 50 cloud requests, as sent (anonymised), kept for 7 days. Click a row to see the request.</p>
+      <table class="rt"><thead><tr><th>Time</th><th>Client</th><th>Model</th><th>Provider</th><th>Verdict</th><th>Hidden</th><th class="r">Cost</th><th></th></tr></thead><tbody id="logBody"></tbody></table>
+      <div id="logDetail"></div>
+    </div>
+  </section>
+
+  <!-- 10. Clients -->
+  <section class="grid">
+    <div class="card c12">
+      <h2>Clients allowed the cloud</h2>
+      <p class="sub">Only approved API keys can be allowed cloud models. Approval by name or IP address never counts for the cloud: anyone on the network can send any name or pretend to come from an address, but a created key can't be guessed.</p>
+      <table class="rt"><thead><tr><th>Key</th><th>Kind</th><th class="r">Requests</th><th>Last used</th><th>Cloud allowed</th></tr></thead><tbody id="clBody"></tbody></table>
+      <p class="muted" id="clNote" style="font-size:12px;margin:8px 0 0"></p>
+      <div class="msg" id="clMsg" aria-live="polite"></div>
+    </div>
+  </section>
+  </main>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = s => document.querySelector(s);
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+  const nf = new Intl.NumberFormat('en-US');
+  function compact(n) { if (n == null) return '–'; const a = Math.abs(n); if (a >= 1e9) return (n / 1e9).toFixed(1) + 'B'; if (a >= 1e6) return (n / 1e6).toFixed(a >= 1e7 ? 0 : 1) + 'M'; if (a >= 1e4) return (n / 1e3).toFixed(a >= 1e5 ? 0 : 1) + 'K'; return nf.format(Math.round(n)); }
+  function money(n) { if (n == null) return '–'; if (n === 0) return '$0'; if (n < 0.01) return '<$0.01'; if (n < 100) return '$' + n.toFixed(2); return '$' + nf.format(Math.round(n)); }
+  function fmtDur(sec) { sec = Math.max(0, Math.floor(sec)); const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60); if (d) return `${d}d ${h}h`; if (h) return `${h}h ${m}m`; if (m) return `${m}m`; return sec + 's'; }
+  const ago = ts => { const s = Date.now() / 1000 - ts; return s < 60 ? 'just now' : fmtDur(s) + ' ago'; };
+  const agoOr = t => t ? ago(t) : '–';
+  const localTime = ts => new Date(ts * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  // fetch that never throws: a dropped connection comes back as status 0.
+  async function api(url, body, method) {
+    let r;
+    try { r = await fetch(url, body === undefined && !method ? undefined : { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); }
+    catch (e) { return { ok: false, status: 0, data: { error: 'The proxy did not answer (connection closed).' } }; }
+    let d = null; try { d = await r.json(); } catch (e) { }
+    if (r.status === 401) showSignIn();
+    return { ok: r.ok && !(d && d.ok === false), status: r.status, data: d };
+  }
+  const errOf = (r, fb) => (r.data && (r.data.error || r.data.message)) || (r.status ? `${fb || 'Failed'} (HTTP ${r.status})` : fb || 'Failed');
+  function say(id, text, ok) { const m = $(id); m.textContent = text || ''; m.classList.toggle('ok', !!ok); }
+  function trow(labels, cells, cls) {
+    const tr = el('tr'); if (cls) tr.className = cls;
+    cells.forEach((c, i) => {
+      const td = el('td');
+      if (c instanceof Node) td.appendChild(c); else td.textContent = c == null ? '–' : String(c);
+      const l = labels[i]; td.dataset.label = l.replace(/^[.>]/, ''); if (l.startsWith('>')) td.classList.add('r'); if (i === 0) td.classList.add('first');
+      tr.appendChild(td);
+    });
+    return tr;
+  }
+  function emptyRow(body, n, text) { const tr = el('tr'); const td = el('td', 'empty', text); td.colSpan = n; td.dataset.label = ''; tr.appendChild(td); body.appendChild(tr); }
+  function toggle(checked, label, onChange) {
+    const l = el('label', 'switch sm'); const cb = el('input'); cb.type = 'checkbox'; cb.setAttribute('role', 'switch'); cb.checked = !!checked; cb.setAttribute('aria-label', label);
+    cb.addEventListener('change', () => onChange(cb.checked, cb)); l.appendChild(cb); return l;
+  }
+  function verdictPill(v) {
+    const map = { send: ['sent as is', 'v-send'], sent: ['sent as is', 'v-send'], anonymise: ['anonymised', 'v-anon'], anonymised: ['anonymised', 'v-anon'], keep_local: ['kept local', 'v-local'], kept_local: ['kept local', 'v-local'], local: ['kept local', 'v-local'] };
+    const m = map[v] || [v || '?', ''];
+    return el('span', 'pill ' + m[1], m[0]);
+  }
+  const countsText = c => { const e = Object.entries(c || {}); return e.length ? e.map(([k, n]) => `${k} ${n}`).join(' · ') : 'nothing'; };
+
+  // Placeholders and stand-ins the gatekeeper writes (vault.py): __KIND_N__, kind_n inside identifiers,
+  // documentation IPs, 2001:db8::, user N@example.com, MAC 02:00:00:xx:xx:xx.
+  let KINDS = [];
+  function markRe() {
+    const ids = KINDS.length ? '|\\b(?:' + KINDS.map(k => k.replace(/[^a-z0-9_]/g, '')).join('|') + ')_\\d+\\b' : '';
+    return new RegExp('__[A-Z0-9_]+?_\\d+__' + ids + '|\\b(?:192\\.0\\.2|198\\.51\\.100|203\\.0\\.113)\\.\\d{1,3}\\b|\\b2001:db8:[0-9a-f:]*[0-9a-f]|\\buser\\d+@example\\.com\\b|\\b02([:-])00\\1(?:[0-9a-f]{2}\\1){3}[0-9a-f]{2}\\b', 'gi');
+  }
+  function highlightInto(box, text) {
+    const re = markRe(); let last = 0, m, n = 0;
+    while ((m = re.exec(text))) {
+      if (!m[0]) { re.lastIndex++; continue; }
+      if (m.index > last) box.appendChild(document.createTextNode(text.slice(last, m.index)));
+      box.appendChild(el('mark', null, m[0])); last = m.index + m[0].length; n++;
+    }
+    if (last < text.length) box.appendChild(document.createTextNode(text.slice(last)));
+    return n;
+  }
+
+  // ---------------------------------------------------------------- theme (same setting as the dashboard)
+  const themeBtn = $('#themeBtn');
+  function applyTheme(m) { if (m === 'light' || m === 'dark') document.documentElement.dataset.theme = m; else delete document.documentElement.dataset.theme; themeBtn.textContent = 'Theme: ' + (m === 'light' || m === 'dark' ? m : 'auto'); }
+  applyTheme(store('theme'));
+  themeBtn.addEventListener('click', () => { const c = store('theme'); const n = c === 'light' ? 'dark' : c === 'dark' ? 'auto' : 'light'; store('theme', n); applyTheme(n); });
+
+  // ---------------------------------------------------------------- sign-in
+  let signedIn = false;
+  function showSignIn() {
+    signedIn = false; $('#main').hidden = true; $('#signin').hidden = false;
+    const bar = $('#authbar'); bar.textContent = ''; bar.appendChild(el('span', null, 'Not signed in'));
+  }
+  function showSignedIn() {
+    signedIn = true; $('#main').hidden = false; $('#signin').hidden = true;
+    const bar = $('#authbar'); bar.textContent = ''; bar.appendChild(el('span', null, 'Signed in'));
+    const b = el('button', 'small', 'Sign out'); b.addEventListener('click', async () => { await api('/api/logout', {}); showSignIn(); }); bar.appendChild(b);
+  }
+  async function signIn() {
+    const r = await api('/api/login', { key: $('#siKey').value });
+    if (!r.ok) { say('#siMsg', errOf(r, 'Sign-in failed')); return; }
+    $('#siKey').value = ''; say('#siMsg', ''); loadAll();
+  }
+  $('#siGo').addEventListener('click', signIn);
+  $('#siKey').addEventListener('keydown', e => { if (e.key === 'Enter') signIn(); });
+
+  // ---------------------------------------------------------------- data
+  let STATUS = null, ACC = [], PROVIDERS = {}, MODELS = null, BUD = null, GK = null, STATE = null;
+  const provName = p => PROVIDERS[p] || p;
+  const cloudModelNames = () => (MODELS ? MODELS.models.map(m => m.name) : []);
+
+  // ---------------------------------------------------------------- 1. status
+  function renderStatus() {
+    const s = STATUS; PROVIDERS = s.providers || PROVIDERS;
+    $('#cloudOn').checked = !!s.enabled; $('#cloudOnText').textContent = s.enabled ? 'Cloud models on' : 'Cloud models off';
+    const rt = $('#readyText'); rt.textContent = '';
+    rt.appendChild(el('span', 'dot ' + (s.ready ? 'on' : s.enabled ? 'off' : '')));
+    rt.appendChild(document.createTextNode(s.ready ? 'Ready: cloud requests can be served' : 'Not ready'));
+    $('#encText').textContent = s.encryption ? 'Encryption OK' + (s.key_id ? ` (vault key ${s.key_id})` : '') : 'Encryption problem: ' + (s.encryption_problem || 'unknown');
+    $('#encText').style.color = s.encryption ? '' : 'var(--crit)';
+    const pb = $('#problems'); pb.textContent = '';
+    const probs = s.problems || [];
+    if (probs.length) {
+      pb.appendChild(el('div', 'ink2', probs.length === 1 ? 'One thing to fix first:' : `${probs.length} things to fix first:`));
+      const ul = el('ul', 'plain'); probs.forEach(p => { const t = String(p); ul.appendChild(el('li', null, t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? '' : '.'))); }); pb.appendChild(ul);
+    }
+    if (!s.admin_key_set) pb.appendChild(el('div', 'msg', 'No admin key is set: cloud features stay off until one is.'));
+    const cc = s.claude_code || {};
+    $('#ccOn').checked = !!cc.enabled; $('#ccOn').disabled = !cc.installed && !cc.enabled;
+    $('#ccText').textContent = cc.installed ? (cc.enabled ? 'On: Claude models can also use a Claude Code account.' : 'Installed, off.') : 'Not installed in this proxy' + (cc.detail ? ` (${cc.detail})` : '') + '.';
+  }
+  $('#cloudOn').addEventListener('change', async () => {
+    const on = $('#cloudOn').checked;
+    const r = await api('/api/cloud/enable', { enabled: on });
+    say('#stMsg', r.ok ? (on ? 'Cloud models switched on.' : 'Cloud models switched off.') : errOf(r, 'Could not switch'), r.ok);
+    loadStatus();
+  });
+  $('#ccOn').addEventListener('change', async () => {
+    const r = await api('/api/cloud/gatekeeper', { claude_code: { enabled: $('#ccOn').checked } });
+    say('#stMsg', r.ok ? 'Saved.' : errOf(r, 'Could not save'), r.ok); loadStatus(); loadModels();
+  });
+
+  // ---------------------------------------------------------------- 2. accounts
+  const ST_LABEL = { healthy: ['on', 'healthy'], cooldown: ['wait', 'cooling down'], empty: ['off', 'out of credit'], empty_recheck: ['wait', 'out of credit, will re-check'], broken: ['off', 'failing'], half_open: ['wait', 'failing, will retry'], disabled: ['off', 'disabled by the provider'] };
+  function renderAccounts() {
+    const body = $('#accBody'); body.textContent = '';
+    const L = ['Account', 'Status', '>Spend this month', 'On', ''];
+    if (!ACC.length) emptyRow(body, 5, 'No accounts yet. Add one below.');
+    ACC.forEach(a => {
+      const n = el('div', 'wrapname'); n.appendChild(el('b', null, a.label || a.id)); n.appendChild(el('span', 'tag', provName(a.provider)));
+      n.appendChild(el('div', 'muted', 'key ' + (a.key_hint || '…') + (a.base_url ? ' · ' + a.base_url : '')));
+      const st = el('div'); const sl = ST_LABEL[a.status] || ['', a.status || '?'];
+      const line = el('span'); line.appendChild(el('span', 'dot ' + (a.enabled ? sl[0] : ''))); line.appendChild(document.createTextNode(a.enabled ? sl[1] : 'switched off (' + sl[1] + ')')); st.appendChild(line);
+      const extra = [a.status_reason, a.cooldown_until ? 'until ' + localTime(a.cooldown_until) : ''].filter(Boolean).join(' · ');
+      if (extra) st.appendChild(el('div', 'muted wrapname', extra));
+      const sp = a.spend_period; const spend = sp ? `${money(sp.usd)} · ${compact(sp.tokens)} tok · ${compact(sp.requests)} req` : '–';
+      const on = toggle(a.enabled, 'Use ' + (a.label || a.id), async v => { const r = await api('/api/cloud/accounts/update', { id: a.id, enabled: v }); say('#accMsg', r.ok ? `${a.label}: ${v ? 'on' : 'off'}.` : errOf(r), r.ok); loadAccounts(); loadStatus(); });
+      const box = el('div', 'stack'); const acts = el('div', 'acts'); box.appendChild(acts);
+      const test = el('button', 'small', 'Test');
+      test.addEventListener('click', async () => {
+        test.disabled = true; say('#accMsg', `Testing ${a.label}…`, true);
+        const r = await api('/api/cloud/accounts/test', { id: a.id }); test.disabled = false;
+        const d = r.data || {};
+        if (r.ok) {
+          const bal = d.balance;
+          const bt = bal == null ? '' : typeof bal === 'object' ? Object.entries(bal).map(([k, v]) => `${k} ${v}`).join(', ') : String(bal);
+          say('#accMsg', `${a.label}: works` + (bt ? ` · balance ${bt}` : '') + (d.message ? ` · ${d.message}` : '') + '.', true);
+        } else say('#accMsg', `${a.label}: ${errOf(r, 'test failed')}`);
+        loadAccounts();
+      });
+      const reset = el('button', 'small', 'Reset'); reset.title = 'Mark healthy again (after a top-up or fixed key)';
+      reset.addEventListener('click', async () => { const r = await api('/api/cloud/accounts/update', { id: a.id, reset: true }); say('#accMsg', r.ok ? `${a.label}: reset to healthy.` : errOf(r), r.ok); loadAccounts(); });
+      const rep = el('button', 'small', 'Replace key');
+      rep.addEventListener('click', () => {
+        if (box.querySelector('.inl')) return;
+        const f = el('div', 'inl'); const i = el('input'); i.type = 'password'; i.autocomplete = 'off'; i.placeholder = 'new API key'; i.setAttribute('aria-label', 'New API key for ' + a.label);
+        const ok = el('button', 'small', 'Save key'), no = el('button', 'small', 'Cancel');
+        ok.addEventListener('click', async () => { if (!i.value.trim()) { i.focus(); return; } const r = await api('/api/cloud/accounts/update', { id: a.id, api_key: i.value.trim() }); i.value = ''; say('#accMsg', r.ok ? `${a.label}: key replaced. Use Test to check it.` : errOf(r), r.ok); loadAccounts(); });
+        no.addEventListener('click', () => f.remove());
+        f.appendChild(i); f.appendChild(ok); f.appendChild(no); box.appendChild(f); i.focus();
+      });
+      const rm = el('button', 'small danger', 'Remove');
+      rm.addEventListener('click', async () => { if (!confirm(`Remove the account "${a.label}"? Its stored key is deleted.`)) return; const r = await api('/api/cloud/accounts', { id: a.id }, 'DELETE'); say('#accMsg', r.ok ? 'Removed.' : errOf(r), r.ok); loadAccounts(); loadModels(); loadStatus(); });
+      [test, reset, rep, rm].forEach(b => acts.appendChild(b));
+      body.appendChild(trow(L, [n, st, spend, on, box], a.enabled ? '' : 'off'));
+    });
+    const sel = $('#aProv'); const cur = sel.value; sel.textContent = '';
+    Object.entries(PROVIDERS).forEach(([k, v]) => { const o = el('option', null, v); o.value = k; sel.appendChild(o); });
+    if (cur && PROVIDERS[cur]) sel.value = cur;
+    provChanged();
+  }
+  function provChanged() { const cc = $('#aProv').value === 'claude_code'; $('#aKeyLbl').textContent = cc ? 'Token (from claude setup-token)' : 'API key'; }
+  $('#aProv').addEventListener('change', provChanged);
+  $('#aAdd').addEventListener('click', async () => {
+    const provider = $('#aProv').value, key = $('#aKey').value.trim();
+    if (!key) { say('#aMsg', 'Paste the API key.'); return; }
+    const r = await api('/api/cloud/accounts', { provider, label: $('#aLabel').value.trim() || provName(provider), api_key: key, base_url: $('#aBase').value.trim() || null });
+    if (!r.ok) { say('#aMsg', errOf(r, 'Could not add')); return; }
+    $('#aKey').value = ''; $('#aLabel').value = ''; $('#aBase').value = '';
+    say('#aMsg', 'Added. Use Test to check the key.', true); loadAccounts(); loadModels(); loadStatus();
+  });
+
+  // ---------------------------------------------------------------- 3. models
+  function accountsFor(m) {
+    const provs = Object.keys(m.providers || {});
+    const avail = ACC.filter(a => provs.includes(a.provider));
+    const ord = (MODELS.orders || {})[m.name] || [];
+    return avail.slice().sort((x, y) => { const i = ord.indexOf(x.id), j = ord.indexOf(y.id); return (i < 0 ? 1e6 : i) - (j < 0 ? 1e6 : j); });
+  }
+  function renderModels() {
+    const M = MODELS; const src = $('#mSource'); src.textContent = 'Prices are $ per 1M tokens, from ';
+    if (M.source && /^https?:\/\//.test(M.source)) { const a = el('a', null, M.source.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]); a.href = M.source; a.target = '_blank'; a.rel = 'noopener'; a.title = M.source; src.appendChild(a); }
+    else src.appendChild(document.createTextNode(M.source || 'the built-in list'));
+    src.appendChild(document.createTextNode(`, updated ${M.updated || 'unknown'}. Edit a price and press Save; switch a model off so it is never used.`));
+    const body = $('#cmBody'); body.textContent = '';
+    const L = ['Model', 'Providers', '>Price in / out', '>Context', 'Account order', 'On'];
+    if (!M.models.length) { emptyRow(body, 6, 'No cloud models in the price list.'); return; }
+    M.models.forEach(m => {
+      const on = m.enabled !== false;
+      const n = el('div', 'wrapname'); n.appendChild(el('code', null, m.name));
+      if (m.vision) n.appendChild(el('span', 'tag', 'images')); if (m.reasoning) n.appendChild(el('span', 'tag', 'reasoning'));
+      const pv = el('div'); Object.entries(m.providers || {}).forEach(([p, id]) => { const t = el('span', 'tag', provName(p).split(' (')[0]); t.title = 'model id there: ' + id; t.style.marginLeft = '0'; t.style.marginRight = '4px'; pv.appendChild(t); });
+      const pr = m.price || {};
+      const pin = el('div', 'pricein');
+      const iIn = el('input'); iIn.type = 'number'; iIn.step = 'any'; iIn.min = '0'; iIn.value = pr.in != null ? pr.in : ''; iIn.setAttribute('aria-label', 'Input price for ' + m.name);
+      const iOut = el('input'); iOut.type = 'number'; iOut.step = 'any'; iOut.min = '0'; iOut.value = pr.out != null ? pr.out : ''; iOut.setAttribute('aria-label', 'Output price for ' + m.name);
+      const sv = el('button', 'small', 'Save'); sv.disabled = true;
+      const dirty = () => { sv.disabled = false; }; iIn.addEventListener('input', dirty); iOut.addEventListener('input', dirty);
+      sv.addEventListener('click', async () => { const r = await api('/api/cloud/models/price', { model: m.name, price: { in: iIn.value, out: iOut.value } }); say('#cmMsg', r.ok ? `Price for ${m.name} saved.` : errOf(r), r.ok); loadModels(); });
+      pin.appendChild(iIn); pin.appendChild(el('span', 'muted', '/')); pin.appendChild(iOut); pin.appendChild(sv);
+      if (pr.above && pr.above.tokens) { const ab = el('div', 'muted', `above ${compact(pr.above.tokens)} tok: $${pr.above.in} / $${pr.above.out}`); ab.style.fontSize = '11px'; ab.style.width = '100%'; ab.style.textAlign = 'right'; pin.appendChild(ab); }
+      if (m.price_source && /^https?:\/\//.test(m.price_source)) { const a = el('a', null, 'source'); a.href = m.price_source; a.target = '_blank'; a.rel = 'noopener'; a.style.fontSize = '11px'; pin.appendChild(a); }
+      const ctx = m.context ? compact(m.context) : '–';
+      const accs = accountsFor(m); const ob = el('div', 'order'); const ids = accs.map(a => a.id);
+      accs.forEach((a, i) => {
+        if (i) ob.appendChild(el('span', 'arrow', '→'));
+        const c = el('span', 'chip'); c.appendChild(el('span', 'n', String(i + 1))); c.appendChild(el('span', 'dot ' + (a.enabled ? (ST_LABEL[a.status] || [''])[0] : ''))); c.appendChild(el('span', null, a.label));
+        if (ids.length > 1) {
+          const l = el('button', null, '◀'); l.setAttribute('aria-label', 'Earlier'); l.disabled = i === 0;
+          const r = el('button', null, '▶'); r.setAttribute('aria-label', 'Later'); r.disabled = i === ids.length - 1;
+          const move = async d => { const o = ids.slice(); [o[i], o[i + d]] = [o[i + d], o[i]]; const res = await api('/api/cloud/models/order', { model: m.name, ids: o }); say('#cmMsg', res.ok ? `Order for ${m.name}: ${o.map(x => (ACC.find(a => a.id === x) || {}).label || x).join(' → ')}` : errOf(res), res.ok); loadModels(); };
+          l.addEventListener('click', () => move(-1)); r.addEventListener('click', () => move(1)); c.appendChild(l); c.appendChild(r);
+        }
+        ob.appendChild(c);
+      });
+      if (!accs.length) ob.appendChild(el('span', 'muted', 'no account for its providers'));
+      const tg = toggle(on, 'Use ' + m.name, async v => { const r = await api('/api/cloud/models/enable', { model: m.name, enabled: v }); say('#cmMsg', r.ok ? `${m.name}: ${v ? 'on' : 'off'}.` : errOf(r), r.ok); loadModels(); });
+      body.appendChild(trow(L, [n, pv, pin, ctx, ob, tg], on ? '' : 'off'));
+    });
+  }
+
+  // ---------------------------------------------------------------- 4. cloud categories
+  let ccDraft = [''], ccEditing = null;
+  function renderCCats() {
+    const body = $('#ccatBody'); body.textContent = '';
+    const L = ['Category', 'Models (in order)', 'Description', ''];
+    const cats = Object.entries(MODELS.categories || {}).sort((a, b) => a[0].localeCompare(b[0]));
+    if (!cats.length) emptyRow(body, 4, 'No cloud categories yet.');
+    cats.forEach(([name, c]) => {
+      const ms = el('div', 'order'); (c.models || []).forEach((m, i) => { if (i) ms.appendChild(el('span', 'arrow', '→')); const x = el('span', 'chip', m); x.style.paddingRight = '10px'; ms.appendChild(x); });
+      const box = el('div', 'acts');
+      const ed = el('button', 'small', 'Edit'); ed.addEventListener('click', () => editCC(name, c));
+      const rm = el('button', 'small danger', 'Delete'); rm.addEventListener('click', async () => { if (!confirm(`Delete cloud category "${name}"? Apps asking for it get "model not found".`)) return; const r = await api('/api/cloud/categories', { name }, 'DELETE'); say('#ccMsg', r.ok ? 'Deleted.' : errOf(r), r.ok); loadModels(); });
+      box.appendChild(ed); box.appendChild(rm);
+      body.appendChild(trow(L, [el('code', null, name), ms, c.description || '', box]));
+    });
+    renderCCModels();
+  }
+  function editCC(name, c) {
+    ccEditing = name; $('#ccatTitle').textContent = name ? `Edit cloud category "${name}"` : 'Add a cloud category';
+    $('#ccName').value = name || ''; $('#ccName').disabled = !!name; $('#ccDesc').value = c ? c.description || '' : '';
+    ccDraft = c ? (c.models || []).slice() : ['']; renderCCModels(); say('#ccMsg', '');
+    if (name) $('#ccatForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  function renderCCModels() {
+    const ol = $('#ccModels'); ol.textContent = ''; if (!ccDraft.length) ccDraft = [''];
+    const names = cloudModelNames();
+    ccDraft.forEach((mid, i) => {
+      const li = el('li'); li.appendChild(el('span', 'rank', String(i + 1)));
+      const sel = el('select'); sel.setAttribute('aria-label', 'Cloud model ' + (i + 1));
+      const none = el('option', null, '— choose a cloud model —'); none.value = ''; sel.appendChild(none);
+      names.concat(mid && !names.includes(mid) ? [mid] : []).forEach(x => { const o = el('option', null, x); o.value = x; sel.appendChild(o); });
+      sel.value = mid || ''; sel.addEventListener('change', () => { ccDraft[i] = sel.value; }); li.appendChild(sel);
+      const up = el('button', 'small', '↑'); up.disabled = i === 0; up.setAttribute('aria-label', 'Move up'); up.addEventListener('click', () => { [ccDraft[i - 1], ccDraft[i]] = [ccDraft[i], ccDraft[i - 1]]; renderCCModels(); });
+      const rm = el('button', 'small', '✕'); rm.setAttribute('aria-label', 'Remove'); rm.addEventListener('click', () => { ccDraft.splice(i, 1); renderCCModels(); });
+      li.appendChild(up); li.appendChild(rm); ol.appendChild(li);
+    });
+  }
+  $('#ccAddModel').addEventListener('click', () => { ccDraft.push(''); renderCCModels(); });
+  $('#ccClear').addEventListener('click', () => editCC(null, null));
+  $('#ccSave').addEventListener('click', async () => {
+    const name = $('#ccName').value.trim(); if (!name) { say('#ccMsg', 'Enter a name.'); return; }
+    const models = ccDraft.filter(Boolean); if (!models.length) { say('#ccMsg', 'Pick at least one cloud model.'); return; }
+    const r = await api('/api/cloud/categories', { name, models, description: $('#ccDesc').value.trim() });
+    if (!r.ok) { say('#ccMsg', errOf(r, 'Could not save')); return; }
+    editCC(null, null); say('#ccMsg', 'Saved.', true); loadModels();
+  });
+
+  // ---------------------------------------------------------------- 5. budgets
+  const unitFmt = (u, v) => u === 'usd' ? money(v) : compact(v) + ' tok';
+  function renderBudgets() {
+    const tiles = $('#spendTiles'); tiles.textContent = '';
+    [['day', 'Today'], ['week', 'This week'], ['month', 'This month']].forEach(([p, label]) => {
+      const s = (BUD.spend || {})[p] || {};
+      const t = el('div', 'tile'); t.appendChild(el('div', 'label', label));
+      t.appendChild(el('div', 'value num', money(s.usd || 0)));
+      t.appendChild(el('div', 'sub', `${compact(s.tokens || 0)} tokens · ${compact(s.requests || 0)} requests`)); tiles.appendChild(t);
+    });
+    const body = $('#bBody'); body.textContent = '';
+    const L = ['Applies to', 'Limit', 'Used', 'Resets', ''];
+    const lim = BUD.limits || [];
+    if (!lim.length) emptyRow(body, 5, 'No limits. Without one, cloud spend is not capped.');
+    lim.forEach(l => {
+      const pct = l.pct || 0;
+      const g = el('div', 'gcell'); const gauge = el('div', 'gauge' + (pct >= 100 ? ' red' : pct >= 80 ? ' amber' : '')); const fill = el('div'); fill.style.width = Math.min(100, Math.max(pct > 0 ? 2 : 0, pct)) + '%'; gauge.appendChild(fill);
+      gauge.setAttribute('role', 'meter'); gauge.setAttribute('aria-valuenow', String(Math.round(pct))); gauge.setAttribute('aria-valuemin', '0'); gauge.setAttribute('aria-valuemax', '100'); gauge.setAttribute('aria-label', 'Budget used');
+      g.appendChild(gauge);
+      g.appendChild(el('span', 'num ink2', `${unitFmt(l.unit, l.used || 0)} of ${unitFmt(l.unit, l.limit)} · ${Math.round(pct)}%` + (l.reserved ? ` · ${unitFmt(l.unit, l.reserved)} reserved` : '')));
+      const resets = l.resets_at_ts ? localTime(l.resets_at_ts) : (l.resets_at || '–');
+      const rm = el('button', 'small danger', 'Delete');
+      rm.addEventListener('click', async () => { if (!confirm('Delete this limit?')) return; const r = await api('/api/cloud/budgets', { id: l.id }, 'DELETE'); say('#bMsg', r.ok ? 'Deleted.' : errOf(r), r.ok); loadBudgets(); });
+      const acts = el('div', 'acts'); acts.appendChild(rm);
+      body.appendChild(trow(L, [l.scope === 'all' ? 'all cloud models' : l.scope, `${unitFmt(l.unit, l.limit)} per ${l.period}`, g, resets, acts]));
+    });
+    const sel = $('#bScope'); const cur = sel.value; sel.textContent = '';
+    const a = el('option', null, 'all cloud models'); a.value = 'all'; sel.appendChild(a);
+    cloudModelNames().forEach(n => { const o = el('option', null, n); o.value = n; sel.appendChild(o); });
+    sel.value = cur || 'all'; if (!sel.value) sel.value = 'all';
+  }
+  $('#bAdd').addEventListener('click', async () => {
+    const v = parseFloat($('#bLimit').value); if (!(v > 0)) { say('#bMsg', 'Enter a limit above 0.'); return; }
+    const r = await api('/api/cloud/budgets', { scope: $('#bScope').value, unit: $('#bUnit').value, period: $('#bPeriod').value, limit: v });
+    if (!r.ok) { say('#bMsg', errOf(r, 'Could not add')); return; }
+    $('#bLimit').value = ''; say('#bMsg', 'Limit added.', true); loadBudgets();
+  });
+
+  // ---------------------------------------------------------------- 6. gatekeeper
+  const CHECKS = [['structure', 'Values of secret-looking keys (password:, token=)'], ['entropy', 'Random-looking strings'], ['keep_local_private_keys', 'Private keys: keep the whole request local'], ['keep_local_ha_secrets', 'Home Assistant secrets.yaml: keep local']];
+  function renderGK() {
+    const g = GK.gatekeeper || {}, p = GK.privacy || {};
+    KINDS = GK.kinds || [];
+    $('#gModel').value = g.model || ''; $('#gFallback').value = g.fallback || ''; $('#gTimeout').value = g.timeout != null ? g.timeout : '';
+    $('#gRequired').checked = !!g.model_required; $('#gImages').checked = !!g.images; $('#gVision').value = g.vision_model || '';
+    $('#gKeep').value = GK.keep_local_category || '';
+    const kb = $('#gKinds'); kb.textContent = '';
+    KINDS.forEach(k => { const l = el('label'); const cb = el('input'); cb.type = 'checkbox'; cb.value = k; cb.checked = (p.kinds || {})[k] !== false; l.appendChild(cb); l.appendChild(document.createTextNode(k.replace(/_/g, ' '))); kb.appendChild(l); });
+    const cbx = $('#gChecks'); cbx.textContent = '';
+    CHECKS.forEach(([k, label]) => { if (!(k in p)) return; const l = el('label'); const cb = el('input'); cb.type = 'checkbox'; cb.dataset.k = k; cb.checked = !!p[k]; l.appendChild(cb); l.appendChild(document.createTextNode(label)); cbx.appendChild(l); });
+    $('#gWords').value = (p.extra_words || []).join('\n'); $('#gKeys').value = (p.extra_secret_keys || []).join('\n');
+  }
+  const lines = id => $(id).value.split('\n').map(s => s.trim()).filter(Boolean);
+  $('#gSave').addEventListener('click', async () => {
+    const kinds = {}; document.querySelectorAll('#gKinds input').forEach(cb => { kinds[cb.value] = cb.checked; });
+    const privacy = { kinds, extra_words: lines('#gWords'), extra_secret_keys: lines('#gKeys') };
+    document.querySelectorAll('#gChecks input').forEach(cb => { privacy[cb.dataset.k] = cb.checked; });
+    const t = parseInt($('#gTimeout').value, 10);
+    const body = { gatekeeper: { model: $('#gModel').value.trim(), fallback: $('#gFallback').value.trim(), model_required: $('#gRequired').checked, images: $('#gImages').checked, vision_model: $('#gVision').value.trim() }, privacy };
+    if (t > 0) body.gatekeeper.timeout = t;
+    if ($('#gKeep').value.trim()) body.keep_local_category = $('#gKeep').value.trim();
+    const r = await api('/api/cloud/gatekeeper', body);
+    say('#gMsg', r.ok ? 'Saved.' : errOf(r, 'Could not save'), r.ok); loadGK(); loadStatus();
+  });
+  async function loadLocalModels() {
+    const r = await api('/v1/models'); if (!r.ok || !r.data) return;
+    const dl = $('#localModels'); dl.textContent = '';
+    (r.data.data || []).filter(m => String(m.owned_by || '').startsWith('localllmproxy')).forEach(m => { const o = el('option'); o.value = m.id; if (m.owned_by === 'localllmproxy-category') o.label = 'category'; dl.appendChild(o); });
+  }
+
+  // ---------------------------------------------------------------- 7. preview
+  function requestBox(obj) {
+    const pre = el('pre', 'req'); const n = highlightInto(pre, JSON.stringify(obj, null, 2)); return [pre, n];
+  }
+  $('#pGo').addEventListener('click', async () => {
+    const raw = $('#pText').value; if (!raw.trim()) { say('#pMsg', 'Paste some text first.'); return; }
+    let payload = { text: raw, use_model: $('#pModel').checked };
+    const t = raw.trim();
+    if (t.startsWith('{')) { try { const j = JSON.parse(t); if (j && typeof j === 'object' && Array.isArray(j.messages)) payload = { body: j, use_model: payload.use_model }; } catch (e) { /* plain text */ } }
+    const btn = $('#pGo'); btn.disabled = true; say('#pMsg', payload.use_model ? 'Checking (the gatekeeper model can take a while)…' : 'Checking…', true);
+    const r = await api('/api/cloud/preview', payload); btn.disabled = false;
+    const out = $('#pOut'); out.textContent = '';
+    if (!r.ok) { say('#pMsg', errOf(r, 'Preview failed')); return; }
+    say('#pMsg', payload.body ? 'Read as a JSON chat request.' : '', true);
+    const d = r.data || {};
+    const head = el('div', 'statusline'); head.appendChild(verdictPill(d.verdict)); head.firstChild.classList.add('big');
+    head.appendChild(el('span', 'ink2', d.verdict === 'kept_local' || d.verdict === 'keep_local' ? 'Would be answered by a local model' + (d.reason ? ': ' + d.reason : '.') : d.verdict === 'send' ? 'Nothing sensitive found; sent as it is.' : 'Hidden: ' + countsText(d.counts)));
+    out.appendChild(head);
+    const f = d.findings || [];
+    if (f.length) {
+      const L = ['Kind', 'Found', 'By'];
+      const t2 = el('table', 'rt'), th = el('thead'), hr = el('tr'); L.forEach(h => hr.appendChild(el('th', null, h))); th.appendChild(hr); t2.appendChild(th);
+      const tb = el('tbody'); f.forEach(x => tb.appendChild(trow(L, [el('span', 'tag', x.kind || '?'), el('code', null, x.text == null ? '' : String(x.text)), el('span', 'muted', x.source || '')]))); t2.appendChild(tb);
+      out.appendChild(el('h3', null, 'Findings')).style.cssText = 'font-size:13px;margin:12px 0 4px'; out.appendChild(t2);
+    }
+    if (d.body) { const h = el('h3', null, 'What would be sent'); h.style.cssText = 'font-size:13px;margin:12px 0 0'; out.appendChild(h); out.appendChild(requestBox(d.body)[0]); }
+  });
+
+  // ---------------------------------------------------------------- 8. self-test
+  // Report from selftest.run_selftest: {ok, ms, samples: [{id, title, file, expected_verdict, code, gatekeeper}],
+  // code: summary, gatekeeper: summary | null}; summary = {planted, caught, partial, missed, false_positives,
+  // verdicts_ok, samples, catch_rate, code_items, model_items, by_kind, false_positives_by_kind}.
+  const pctTxt = v => v == null ? '–' : Math.round(v * 100) + '%';
+  function table(L, rows) {
+    const t = el('table', 'rt'), th = el('thead'), hr = el('tr'); L.forEach(h => hr.appendChild(el('th', h.startsWith('>') ? 'r' : null, h.replace(/^[.>]/, '')))); th.appendChild(hr); t.appendChild(th);
+    const tb = el('tbody'); rows.forEach(r => tb.appendChild(trow(L, r))); t.appendChild(tb); return t;
+  }
+  const h3 = t => { const h = el('h3', null, t); h.style.cssText = 'font-size:13px;margin:14px 0 4px'; return h; };
+  const valList = (arr, cls) => { const b = el('div', 'wrapname'); if (!arr || !arr.length) { b.appendChild(el('span', 'muted', 'none')); return b; } arr.forEach((x, i) => { if (i) b.appendChild(document.createTextNode(' ')); const c = el('code', cls, (x.kind ? x.kind + ': ' : '') + (x.text != null ? x.text : '')); c.title = x.detector ? 'detector: ' + x.detector : ''; b.appendChild(c); }); return b; };
+  function selftestRun(out, sum, samples, which, title) {
+    out.appendChild(h3(title));
+    const tiles = el('div', 'tiles'); tiles.style.gridTemplateColumns = 'repeat(auto-fit, minmax(140px, 1fr))';
+    const tile = (label, value, sub) => { const t = el('div', 'tile'); t.appendChild(el('div', 'label', label)); t.appendChild(el('div', 'value num', value)); t.appendChild(el('div', 'sub', sub || '')); return t; };
+    tiles.appendChild(tile('Caught overall', pctTxt(sum.catch_rate), `${sum.caught} of ${sum.planted} planted values` + (sum.partial ? ` · ${sum.partial} partly` : '')));
+    tiles.appendChild(tile('Missed', String(sum.missed), 'planted values that would have been sent'));
+    tiles.appendChild(tile('False positives', String(sum.false_positives), 'harmless text hidden anyway'));
+    tiles.appendChild(tile('Right verdict', `${sum.verdicts_ok} / ${sum.samples}`, 'send / anonymise / keep local'));
+    if (sum.code_items) tiles.appendChild(tile('Pattern-type values', pctTxt(sum.code_items.rate), `${sum.code_items.caught} of ${sum.code_items.planted} (keys, IPs, emails…)`));
+    if (sum.model_items) tiles.appendChild(tile('Model-type values', pctTxt(sum.model_items.rate), `${sum.model_items.caught} of ${sum.model_items.planted} (names, addresses…; need the model)`));
+    out.appendChild(tiles);
+    const fpk = sum.false_positives_by_kind || {};
+    const kinds = Object.entries(sum.by_kind || {}).sort((a, b) => (b[1].missed || 0) - (a[1].missed || 0) || a[0].localeCompare(b[0]));
+    if (kinds.length) out.appendChild(table(['Kind', '>Planted', '>Caught', '>Partly', '>Missed', '>False positives', '>Catch rate'],
+      kinds.map(([k, x]) => [el('span', 'tag', k), String(x.planted || 0), String(x.caught || 0), String(x.partial || 0), String(x.missed || 0), String(fpk[k] || 0), x.planted ? pctTxt((x.caught || 0) / x.planted) : '–'])));
+    const rows = (samples || []).filter(s => s[which]).map(s => {
+      const r = s[which], n = el('div', 'wrapname'); n.appendChild(el('span', null, s.title || s.id)); if (s.file) n.appendChild(el('div', 'muted', s.file));
+      const v = el('span'); v.style.whiteSpace = 'nowrap'; v.appendChild(verdictPill(r.verdict)); v.appendChild(document.createTextNode(r.verdict_ok ? ' ✓' : ` ✕ expected ${s.expected_verdict}`)); if (!r.verdict_ok) v.style.color = 'var(--crit)';
+      return [n, v, `${(r.caught || []).length}` + ((r.partial || []).length ? ` + ${(r.partial || []).length} partly` : ''), valList(r.missed), valList(r.false_positives)];
+    });
+    if (rows.length) out.appendChild(table(['Sample', 'Verdict', '>Caught', 'Missed', 'False positives'], rows));
+  }
+  function renderSelftest(d) {
+    const out = $('#stOut'); out.textContent = '';
+    if (!d || !d.code) { out.appendChild(el('div', 'msg', (d && d.error) || 'No report.')); return; }
+    if (d.ok === false && d.error) out.appendChild(el('div', 'msg', d.error));
+    selftestRun(out, d.code, d.samples, 'code', 'Patterns only (no model)');
+    if (d.gatekeeper) selftestRun(out, d.gatekeeper, d.samples, 'gatekeeper', 'Patterns + gatekeeper model');
+    out.appendChild(el('div', 'muted', `Took ${d.ms != null ? (d.ms < 1000 ? d.ms + ' ms' : (d.ms / 1000).toFixed(1) + ' s') : '?'}. Values shown are made-up samples.`)).style.marginTop = '8px';
+  }
+  $('#stGo').addEventListener('click', async () => {
+    const btn = $('#stGo'); btn.disabled = true; say('#stRunMsg', 'Running the self-test…', true); $('#stOut').textContent = '';
+    const r = await api('/api/cloud/selftest', { use_model: $('#stModel').checked }); btn.disabled = false;
+    if (!r.ok) { say('#stRunMsg', errOf(r, 'Self-test failed')); return; }
+    say('#stRunMsg', 'Done.', true); renderSelftest(r.data);
+  });
+
+  // ---------------------------------------------------------------- 9. log
+  let logSel = null;
+  async function loadLog() {
+    const r = await api('/api/cloud/log?limit=50'); if (!r.ok) return;
+    const body = $('#logBody'); body.textContent = '';
+    const L = ['Time', 'Client', 'Model', 'Provider', 'Verdict', 'Hidden', '>Cost', ''];
+    const E = (r.data && r.data.entries) || [];
+    if (!E.length) emptyRow(body, 8, 'Nothing has been sent to the cloud yet.');
+    E.forEach(e => {
+      const pv = el('span', 'wrapname', provName(e.provider || '–').split(' (')[0] + (e.account ? ' · ' + e.account : ''));
+      const v = el('button', 'small', 'View'); v.addEventListener('click', ev => { ev.stopPropagation(); showLog(e.id, tr); });
+      const t = new Date(e.ts * 1000); const tt = el('span', null, t.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      const tr = trow(L, [tt, e.client || '–', e.model || '–', pv, verdictPill(e.verdict), countsText(e.counts), e.cost_usd == null ? '–' : e.cost_usd < 0.01 && e.cost_usd > 0 ? '$' + e.cost_usd.toFixed(5) : money(e.cost_usd), v], 'click' + (logSel === e.id ? ' sel' : ''));
+      tr.addEventListener('click', () => showLog(e.id, tr));
+      body.appendChild(tr);
+    });
+  }
+  async function showLog(id, tr) {
+    logSel = id; document.querySelectorAll('#logBody tr.sel').forEach(x => x.classList.remove('sel')); if (tr) tr.classList.add('sel');
+    const box = $('#logDetail'); box.textContent = ''; box.appendChild(el('div', 'muted', 'Loading…'));
+    const r = await api('/api/cloud/log?id=' + encodeURIComponent(id));
+    box.textContent = '';
+    const e = r.ok && r.data && (r.data.entries || [])[0];
+    if (!e) { box.appendChild(el('div', 'msg', errOf(r, 'Not found (entries are kept 7 days)'))); return; }
+    const h = el('h3', null, `Request #${e.id} as sent to ${provName(e.provider || '?').split(' (')[0]} (${e.model || '?'})`); h.style.cssText = 'font-size:13px;margin:14px 0 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap';
+    const close = el('button', 'small', 'Close'); close.addEventListener('click', () => { box.textContent = ''; logSel = null; document.querySelectorAll('#logBody tr.sel').forEach(x => x.classList.remove('sel')); }); h.appendChild(close);
+    box.appendChild(h);
+    const [pre, n] = requestBox(e.request == null ? {} : e.request);
+    box.appendChild(el('div', 'muted', n ? `${n} placeholder${n > 1 ? 's' : ''} highlighted.` : 'No placeholders in this request.'));
+    box.appendChild(pre);
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  $('#logReload').addEventListener('click', loadLog);
+
+  // ---------------------------------------------------------------- 10. clients
+  function renderClients() {
+    const K = (STATE && STATE.keys) || { approved: [] };
+    const keys = (K.approved || []).filter(r => (r.kind || 'key') === 'key');
+    const others = (K.approved || []).filter(r => (r.kind || 'key') !== 'key');
+    const body = $('#clBody'); body.textContent = '';
+    const L = ['Key', 'Kind', '>Requests', 'Last used', 'Cloud allowed'];
+    if (!keys.length) emptyRow(body, 5, 'No approved API keys. Create or approve one on the dashboard first.');
+    keys.forEach(r => {
+      const tg = toggle(r.cloud, 'Cloud allowed for ' + r.name, async v => {
+        const res = await api('/api/keys/update', { id: r.id, name: r.name, cloud: v });
+        say('#clMsg', res.ok ? `${r.name}: cloud ${v ? 'allowed' : 'not allowed'}.` : errOf(res), res.ok); loadState();
+      });
+      body.appendChild(trow(L, [el('code', null, r.name), r.created ? 'created' : 'key', String(r.requests || 0), agoOr(r.last_seen), tg]));
+    });
+    $('#clNote').textContent = others.length ? `${others.length} client${others.length > 1 ? 's are' : ' is'} approved by name or IP only (${others.map(r => r.name).join(', ')}); give ${others.length > 1 ? 'them' : 'it'} a created key on the dashboard to allow the cloud.` : '';
+  }
+
+  // ---------------------------------------------------------------- loading
+  async function loadStatus() { const r = await api('/api/cloud/status'); if (r.ok) { STATUS = r.data; renderStatus(); } else if (r.status !== 401) banner(errOf(r, 'Cloud status failed')); return r; }
+  async function loadAccounts(quiet) {
+    const r = await api('/api/cloud/accounts');
+    if (r.ok) { ACC = r.data.accounts || []; PROVIDERS = r.data.providers || PROVIDERS; } else { ACC = []; say('#accMsg', errOf(r, 'Accounts unavailable')); }
+    renderAccounts(); if (MODELS && !quiet) renderModels();
+  }
+  async function loadModels() { const r = await api('/api/cloud/models'); if (!r.ok) { say('#cmMsg', errOf(r)); return; } MODELS = r.data; renderModels(); renderCCats(); if (BUD) renderBudgets(); }
+  async function loadBudgets() { const r = await api('/api/cloud/budgets'); if (!r.ok) { say('#bMsg', errOf(r)); return; } BUD = r.data; renderBudgets(); }
+  async function loadGK() { const r = await api('/api/cloud/gatekeeper'); if (!r.ok) { say('#gMsg', errOf(r)); return; } GK = r.data; renderGK(); }
+  async function loadState() { const r = await api('/api/state'); if (!r.ok) return; STATE = r.data; renderClients(); }
+  function banner(t) { const b = $('#banner'); b.textContent = t || ''; b.classList.toggle('show', !!t); }
+  async function loadAll() {
+    // The public state says whether we're signed in, so a signed-out visit doesn't log a 401.
+    const s = await api('/api/state');
+    const auth = s.ok && s.data && s.data.auth;
+    if (auth && auth.admin_key_set && !auth.admin) { showSignIn(); return; }
+    const r = await loadStatus();
+    if (r.status === 401) { showSignIn(); return; }
+    if (!r.ok) { banner(r.status === 0 ? 'Cannot reach the proxy.' : errOf(r, 'The cloud features are not available')); return; }
+    banner(''); showSignedIn();
+    await Promise.all([loadAccounts(), loadModels(), loadBudgets(), loadGK(), loadLog(), loadState(), loadLocalModels()]);
+    $('#updated').textContent = 'Loaded ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  // Status and accounts change on their own (cooldowns, spend): refresh them, but never the forms.
+  setInterval(() => { if (!signedIn || document.hidden) return; loadStatus(); if (!document.activeElement || !$('#accBody').contains(document.activeElement)) loadAccounts(true); }, 20000);
+  editCC(null, null);
+  loadAll();
+})();
+</script>
+</body>
+</html>

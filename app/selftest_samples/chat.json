@@ -1,0 +1,8 @@
+[
+  {"role": "system", "content": "You are a helpful Home Assistant assistant. Answer briefly."},
+  {"role": "user", "content": "Hi! I'm Aino Testinen and we live at Esimerkkikatu 12 B 7, 00990 Helsinki. My husband Mikko wants the hallway lights to turn on when he gets home after dark. His phone is +44 7700 900123 and mine is (202) 555-0147. Our gate code is 4471, so please don't put that in any dashboard. Send the summary to aino.testinen@work-sample-corp.fi."},
+  {"role": "assistant", "content": "Sure! You can use a presence-based automation: trigger on the person entity entering the home zone, with a condition that the sun is below the horizon, and turn on light.hallway."},
+  {"role": "user", "content": "Great. Our Wi-Fi QR code says WIFI:S:Testinen-Net;T:WPA;P:{{WIFI_PSK}};; and the new guest network should copy it. Also the energy bill is paid from FI21 1234 5600 0007 85 with the card 4111 1111 1111 1111, can the dashboard show the monthly cost?"},
+  {"role": "assistant", "content": "I can build an energy card, but please don't share card or bank numbers; the dashboard only needs the price sensor."},
+  {"role": "user", "content": "OK. The kids' rooms are Sara's room and Leo's room; both should get the 'Lasten huone' scene at 19:30. The kitchen, living room and bedroom are fine as they are. The bedroom thermostat should stay at 21.5 degrees. Grandma Helmi Esimerkki visits on Sundays from Pihlajatie 3, Tampere."}
+]

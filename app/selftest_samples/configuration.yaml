@@ -1,0 +1,62 @@
+# Home Assistant configuration (FAKE sample for the self-test: no real person, place or key)
+homeassistant:
+  name: Testinen Home
+  latitude: 60.123456
+  longitude: 24.654321
+  elevation: 17
+  unit_system: metric
+  time_zone: Europe/Helsinki
+  external_url: https://testinen-koti.duckdns.org:8123
+  internal_url: http://192.168.40.10:8123
+  allowlist_external_dirs:
+    - /config/www
+
+default_config:
+
+http:
+  use_x_forwarded_for: true
+  trusted_proxies:
+    - 172.30.33.0/24
+    - 192.168.40.2
+
+recorder:
+  db_url: postgresql://hauser:{{DB_PASSWORD}}@192.168.40.11/homeassistant
+  purge_keep_days: 10
+
+notify:
+  - name: aino_phone_mail
+    platform: smtp
+    server: smtp.not-a-real-mail-provider.fi
+    port: 587
+    sender: koti.testinen@not-a-real-mail-provider.fi
+    username: koti.testinen@not-a-real-mail-provider.fi
+    password: !secret smtp_password
+    recipient:
+      - aino.testinen@not-a-real-mail-provider.fi
+
+rest_command:
+  open_gate:
+    url: "http://192.168.40.25/relay/0?turn=on"
+    method: post
+    headers:
+      Authorization: "Bearer {{HA_TOKEN}}"
+
+sensor:
+  - platform: rest
+    name: Outdoor weather
+    resource: "https://api.weather-sample.invalid/v1/current?appid={{WEATHER_KEY}}&units=metric"
+    value_template: "{{ value_json.main.temp }}"
+    unit_of_measurement: "°C"
+
+device_tracker:
+  - platform: luci
+    host: 192.168.40.1
+    username: root
+    password: {{ROUTER_PASSWORD}}
+
+light:
+  - platform: group
+    name: Kitchen lights
+    entities:
+      - light.kitchen_ceiling
+      - light.kitchen_counter_strip
