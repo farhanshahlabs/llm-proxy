@@ -79,6 +79,7 @@ class Job:
         self.preemptions = 0
         self.conn = None             # upstream connection while running (closed to cancel/preempt)
         self.note = ""
+        self.thinking = None         # thinking level (set by the proxy), shown in the live queue
 
     @property
     def candidates(self):
@@ -105,7 +106,7 @@ class Job:
                 "machine": self.machine, "model": self.model, "stream": self.stream,
                 "waited_s": round((self.started or now) - self.created, 1),
                 "running_s": round(now - self.started, 1) if self.started else None,
-                "preemptions": self.preemptions, "note": self.note}
+                "preemptions": self.preemptions, "note": self.note, "thinking": self.thinking}
 
 
 class Scheduler:

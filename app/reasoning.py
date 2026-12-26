@@ -29,6 +29,71 @@ def supported_from_template(text):
     return None
 
 
+_DEFAULT_RES = [
+    re.compile(r"reasoning_effort\s+if\s+reasoning_effort\s+is\s+(?:not\s+none|defined)\s+else\s+['\"]([A-Za-z]+)['\"]"),
+    re.compile(r"reasoning_effort\s*\|\s*default\(\s*['\"]([A-Za-z]+)['\"]"),
+    re.compile(r"set\s+reasoning_effort\s*=\s*['\"]([A-Za-z]+)['\"]"),  # gpt-oss: {% set reasoning_effort = "medium" %}
+]
+OPEN_LEVELS = ["high", "medium", "low"]  # offered when a template takes any level without listing them (gpt-oss)
+
+
+def default_from_template(text):
+    """The level a chat template uses when the request names none, or None if it doesn't say."""
+    if not isinstance(text, str):
+        return None
+    for rx in _DEFAULT_RES:
+        m = rx.search(text)
+        if m:
+            return m.group(1).lower()
+    return None
+
+
+def thinks(text):
+    """True if a chat template has a thinking mode (an enable_thinking switch, effort levels or <think> tags)."""
+    return isinstance(text, str) and any(k in text for k in ("enable_thinking", "reasoning_effort", "<think>"))
+
+
+def describe(text):
+    """What a model's chat template offers for thinking, in the shapes clients read from /v1/models:
+    {"thinking": bool, "efforts": [...] or None, "default": level or None}."""
+    efforts = supported_from_template(text)
+    # A template that uses reasoning_effort without a fixed list (gpt-oss) takes the usual levels: offer those.
+    # "efforts" stays None (no restriction to map requests onto); "levels" is only what apps are shown.
+    open_levels = OPEN_LEVELS if not efforts and isinstance(text, str) and "reasoning_effort" in text else None
+    can_off = bool(efforts and any(e in OFF for e in efforts)) or (isinstance(text, str) and "enable_thinking" in text)
+    return {"thinking": bool(efforts) or thinks(text), "efforts": efforts, "levels": efforts or open_levels,
+            "can_disable": can_off, "default": default_from_template(text) if efforts or open_levels else None,
+            "tools": isinstance(text, str) and "tools" in text}
+
+
+def model_fields(info, vision=False):
+    """Extra /v1/models fields for a model, from describe(). Several naming styles, because clients differ:
+    "reasoning_efforts" (inference.net, LocalLLMProxy), "reasoning" {supported_efforts, ...} (OpenRouter),
+    "supported_parameters" (OpenRouter) and "capabilities" (Ollama, LM Studio)."""
+    out = {}
+    caps = ["completion"]
+    if vision:
+        caps.append("vision")
+    if info and info.get("thinking"):
+        caps.append("thinking")
+        efforts = info.get("efforts")
+        shown = efforts or info.get("levels")
+        # OpenAI/OpenRouter call "thinking off" "none"; a template may call it "off".
+        levels = [("none" if e in OFF else e) for e in shown] if shown else ["high"]
+        if info.get("can_disable") and "none" not in levels:
+            levels.append("none")  # normalize() turns "none" into enable_thinking=false
+        if efforts:
+            out["reasoning_efforts"] = efforts  # the levels this model accepts (others are mapped onto them)
+        out["reasoning"] = {"supported_efforts": levels,
+                            "default_effort": info.get("default") or next((x for x in levels if x != "none"), None),
+                            "default_enabled": True, "mandatory": "none" not in levels}
+        out["supported_parameters"] = ["reasoning", "reasoning_effort", "include_reasoning",
+                                       "max_tokens", "temperature", "top_p", "stop"] + (
+                                       ["tools", "tool_choice"] if info.get("tools") else [])
+    out["capabilities"] = caps
+    return out
+
+
 def supported_from_message(msg):
     """Levels named in a template's error message ("Supported types are xhigh (default), medium, and low.")."""
     m = re.search(r"[Ss]upported (?:types|values|levels|efforts)?\s*(?:are|:)\s*([^.\n]+)", msg or "")
@@ -85,6 +150,28 @@ def requested(body):
     return None
 
 
+def effective(body, info):
+    """The thinking level a request runs with, for logs and dashboards: "low", "off", "high (default)"
+    (the model's own default: the request named none; just "default" when the template doesn't say which),
+    "on" (no levels, thinking on) or None (no thinking mode).
+    Call it after normalize()."""
+    if not isinstance(body, dict) or not info or not info.get("thinking"):
+        return None
+    ctk = body.get("chat_template_kwargs") if isinstance(body.get("chat_template_kwargs"), dict) else {}
+    level = requested(body)
+    if level and level.lower() in OFF:
+        return "off"
+    switch = ctk.get("enable_thinking", body.get("enable_thinking"))
+    if switch is False:
+        return "off"
+    if level:
+        return level.lower()
+    dflt = info.get("default") or (None if info.get("efforts") or info.get("levels") else "on")  # None: not known
+    if switch is True:
+        return dflt or "on"
+    return f"{dflt} (default)" if dflt else "default"
+
+
 def normalize(body, supported):
     """Rewrite the request's reasoning level for a model accepting `supported` (None = no restriction).
     Returns a short note when something changed, else None. "none"/"off" always means thinking off."""
@@ -93,6 +180,12 @@ def normalize(body, supported):
         return None
     low = level.lower()
     ctk = body.get("chat_template_kwargs") if isinstance(body.get("chat_template_kwargs"), dict) else None
+    if low not in OFF:
+        # A level means thinking on. Clients often also send enable_thinking=false (a "thinking off" switch next
+        # to a level picker); templates such as Qwen4's then fail the request ("Conflicting thinking settings").
+        for d in (body, ctk or {}):
+            if d.get("enable_thinking") is False:
+                d["enable_thinking"] = True
     if low in OFF:
         if not supported:
             return None  # the template doesn't care about the level; the server handles "none" itself

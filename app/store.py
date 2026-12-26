@@ -14,7 +14,9 @@ _NEW_COLUMNS = {"tag": "TEXT", "ip": "TEXT", "priority": "INTEGER", "category": 
                 "preempted": "INTEGER", "cached_tokens": "INTEGER",
                 # 4.0
                 "backend_id": "TEXT", "busy_retries": "INTEGER", "provider": "TEXT", "account": "TEXT",
-                "cost_usd": "REAL", "verdict": "TEXT", "findings": "TEXT", "internal": "INTEGER"}
+                "cost_usd": "REAL", "verdict": "TEXT", "findings": "TEXT", "internal": "INTEGER",
+                # 4.0.1
+                "thinking": "TEXT"}
 EVENT_RETENTION_DAYS = 365   # incidents are few and explain outages long after: keep them longer than requests
 
 
@@ -111,8 +113,8 @@ class Store:
             "INSERT INTO requests (ts, requested, model, backend, status, http_status, latency_ms, ttft_ms, gen_ms,"
             " prompt_tokens, completion_tokens, failovers, tried, stream, client, error,"
             " tag, ip, priority, category, queue_ms, preempted, cached_tokens,"
-            " backend_id, busy_retries, provider, account, cost_usd, verdict, findings, internal)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " backend_id, busy_retries, provider, account, cost_usd, verdict, findings, internal, thinking)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (int(r.get("ts") or time.time()), r.get("requested"), r.get("model"), r.get("backend"), r.get("status"),
              r.get("http_status"), r.get("latency_ms"), r.get("ttft_ms"), r.get("gen_ms"), r.get("prompt_tokens"),
              r.get("completion_tokens"), r.get("failovers", 0), ",".join(r.get("tried") or []),
@@ -120,7 +122,7 @@ class Store:
              r.get("tag"), r.get("ip"), r.get("priority"), r.get("category"), r.get("queue_ms"),
              r.get("preempted") or 0, r.get("cached_tokens"),
              r.get("backend_id"), r.get("busy_retries") or 0, r.get("provider"), r.get("account"), r.get("cost_usd"),
-             r.get("verdict"), r.get("findings"), 1 if r.get("internal") else 0))
+             r.get("verdict"), r.get("findings"), 1 if r.get("internal") else 0, r.get("thinking")))
 
     def log_event(self, kind, text):
         self._write("INSERT INTO events (ts, kind, text) VALUES (?,?,?)", (int(time.time()), kind, (text or "")[:500]))

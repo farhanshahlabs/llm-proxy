@@ -154,6 +154,12 @@ proxy sends the nearest accepted level instead (`high` â†’ `xhigh`, `minimal` â†
 learns them from the first error that names them and retries that request at once. The reply says what changed in
 `X-LocalLLM-Note` (e.g. `reasoning effort high -> xhigh`).
 
+**Apps can show a thinking-level picker.** Each model, category and alias in `/v1/models` (and
+`GET /v1/models/{id}`) lists its levels as `reasoning: {"supported_efforts": [...], "default_effort": ...}` (as
+OpenRouter does, `none` = thinking off), plus `supported_parameters` and `capabilities` (`thinking`, `vision`).
+The levels come from the machines on every health check, so a different model brings its own levels. The
+dashboard's live queue and recent requests show the thinking level of each request.
+
 ## Client tags and real IPs
 
 Give each app or device a **tag** so the dashboard shows traffic per client:

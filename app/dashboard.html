@@ -434,13 +434,21 @@
     return cssv('--s' + (map[name] + 1));
   }
 
+  // thinking level of a request: "low", "off", "high (default)" (the client named none: the model's default)
+  function thinkCell(t) {
+    const s = el('span', null, t ? t.replace(' (default)', '') : '–');
+    if (t && t.endsWith('(default)')) { s.className = 'muted'; s.title = "The request named no level: the model's default"; }
+    else if (t) s.title = 'Thinking level of this request';
+    return s;
+  }
+
   // ---------------------------------------------------------------- live queue
   function renderQueue() {
     const box = $('#queue'); box.textContent = '';
     const jobs = (QUEUE && QUEUE.jobs) || [], c = (QUEUE && QUEUE.counts) || {};
     $('#qSummary').textContent = `${c.running || 0} running · ${c.waiting || 0} waiting`;
     if (!jobs.length) { box.appendChild(el('div', 'empty', 'Nothing running. The machines are idle.')); return; }
-    const L = ['#', 'State', 'Priority', 'Client', 'Asked for', 'Machine', '>Waited', '>Running', ''];
+    const L = ['#', 'State', 'Priority', 'Client', 'Asked for', 'Thinking', 'Machine', '>Waited', '>Running', ''];
     const t = el('table', 'rt'), hr = el('tr'); L.forEach(h => hr.appendChild(el('th', h.startsWith('>') ? 'r' : null, h.replace(/^>/, '')))); const th = el('thead'); th.appendChild(hr); t.appendChild(th);
     const tb = el('tbody');
     jobs.forEach(j => {
@@ -451,7 +459,7 @@
       const cancel = el('button', 'small danger', 'Cancel');
       cancel.addEventListener('click', async () => { if (!confirm(`Cancel request #${j.id} (${j.tag || 'untagged'})? The caller gets an error.`)) return; await api('/api/queue/cancel', { id: j.id }); loadQueue(); });
       const pr = pill(j.priority); if (j.override) { pr.appendChild(document.createTextNode(' · ' + j.override)); pr.title = 'Timed override on the Control card'; } else if (j.aged) { pr.appendChild(document.createTextNode(' ↑')); pr.title = 'Waited long enough to rank like ' + prioName(Math.round(j.effective_priority)) + ' (now ' + j.effective_priority + ')'; }
-      tb.appendChild(trow(L, ['#' + j.id, st, pr, who, short(j.requested) + (j.model && j.model !== j.requested ? ' → ' + short(j.model) : ''), j.machine ? machineName(j.machine) : '–', waited, j.running_s == null ? '–' : fmtMs(j.running_s * 1000), cancel]));
+      tb.appendChild(trow(L, ['#' + j.id, st, pr, who, short(j.requested) + (j.model && j.model !== j.requested ? ' → ' + short(j.model) : ''), thinkCell(j.thinking), j.machine ? machineName(j.machine) : '–', waited, j.running_s == null ? '–' : fmtMs(j.running_s * 1000), cancel]));
     });
     t.appendChild(tb); box.appendChild(t);
   }
@@ -814,7 +822,7 @@
   function renderRecent() {
     const box = $('#recent'); box.textContent = '';
     if (!STATS.recent.length) { box.appendChild(el('div', 'empty', 'No requests yet.')); return; }
-    const L = ['Time', 'Client', 'Asked for', 'Served by', 'Status', '>Tokens in → out', '>Wait', '>First token', '>Total'];
+    const L = ['Time', 'Client', 'Asked for', 'Thinking', 'Served by', 'Status', '>Tokens in → out', '>Wait', '>First token', '>Total'];
     const t = el('table', 'rt'), hr = el('tr'); L.forEach(h => hr.appendChild(el('th', h.startsWith('>') ? 'r' : null, h.replace(/^>/, ''))));
     const th = el('thead'); th.appendChild(hr); t.appendChild(th); const tb = el('tbody');
     STATS.recent.forEach(r => {
@@ -822,7 +830,7 @@
       const asked = el('span', null, short(r.requested)); asked.title = r.requested || ''; if (r.priority != null) { asked.appendChild(document.createTextNode(' ')); asked.appendChild(pill(r.priority)); }
       const by = el('span', null, r.backend ? `${r.backend} · ${short(r.model)}` : '–'); if (r.failovers) by.appendChild(el('span', 'tag', `after ${r.failovers} retr${r.failovers > 1 ? 'ies' : 'y'}`)); if (r.tried) by.title = 'tried: ' + r.tried.split(',').map(machineName).join(' → ');
       const st = el('span', null, r.status === 'ok' ? '✓ served' : r.status === 'client_error' ? '! rejected' : r.status === 'client_gone' ? '– client left' : r.status === 'cancelled' ? '– cancelled' : '✕ failed'); if (r.error) st.title = r.error; if (r.stream) st.appendChild(el('span', 'tag', 'stream')); if (r.preempted) st.appendChild(el('span', 'tag', 'paused'));
-      tb.appendChild(trow(L, [new Date(r.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }), who, asked, by, st,
+      tb.appendChild(trow(L, [new Date(r.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }), who, asked, thinkCell(r.thinking), by, st,
         r.prompt_tokens == null ? '–' : `${compact(r.prompt_tokens)} → ${compact(r.completion_tokens)}`, fmtMs(r.queue_ms), fmtMs(r.ttft_ms), fmtMs(r.latency_ms)]));
     });
     t.appendChild(tb); box.appendChild(t);
