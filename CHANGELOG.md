@@ -2,6 +2,19 @@
 
 Updating an existing install: [docs/UPDATING.md](docs/UPDATING.md) (it has a "From 3.x to 4.0" section).
 
+## 4.0.1
+
+- **Thinking levels for apps.** `/v1/models` lists each model's thinking levels in the field names apps read:
+  `reasoning` (`supported_efforts`, `default_effort`, like OpenRouter), `supported_parameters` and `capabilities`
+  (`thinking`, `vision`), next to `reasoning_efforts`. Categories and aliases show the levels of their first model.
+  Taken from LocalLLMServer 1.4.1+ (`reasoning` in `/admin/info`), or built from `reasoning_efforts` of older ones.
+  New: `GET /v1/models/{id}`.
+- **A level always turns thinking on.** A request with a level and `enable_thinking: false` no longer fails on
+  templates such as Qwen4's (the level wins).
+- **Chat page:** the Thinking checkbox is now a level picker with the levels of the selected model.
+- **Dashboard:** the live queue and recent requests show each request's thinking level (grey = the model's default).
+  The levels come from the machines every few seconds, so a different model brings its own levels automatically.
+
 ## 4.0.0
 
 The proxy now scales to dozens of machines and hundreds of clients, survives busy machines better, routes images,

@@ -101,6 +101,9 @@ class H(BaseHTTPRequestHandler):
         if mode in ("efforts", "efforts_advertised") and effort and effort not in ("xhigh", "medium", "low"):
             return self._json({"error": {"message": f"Unexpected reasoning effort {effort}. Supported types are "
                                                     "xhigh (default), medium, and low."}}, 500)
+        if mode in ("efforts", "efforts_advertised") and effort and data.get("enable_thinking") is False:
+            return self._json({"error": {"message": "Conflicting thinking settings: enable_thinking=false with "
+                                                    f"reasoning_effort={effort}."}}, 500)
         S.setdefault("efforts_seen", []).append(effort)
         if mode == "no_thinking" and thinking:
             return self._json({"error": "enable_thinking is not supported by this model"}, 400)

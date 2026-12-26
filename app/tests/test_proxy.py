@@ -717,6 +717,28 @@ class TestWeightsQueueInfoAndThinking(SchedCase):
         self.assertEqual(status, 200)
         self.assertEqual(self._req(self.ports["m5"], "GET", "/_hits")[1]["hits"], hits + 1)  # no failed first try
         self.assertIn("minimal -> low", h["X-LocalLLM-Note"])
+        # ...and shown to apps in /v1/models, in the field names they read (OpenRouter, Ollama / LM Studio)
+        m = {x["id"]: x for x in self.req("GET", "/v1/models")[1]["data"]}[Q8]
+        self.assertEqual(m["reasoning_efforts"], ["xhigh", "medium", "low"])
+        self.assertEqual(m["reasoning"]["supported_efforts"], ["xhigh", "medium", "low", "none"])
+        self.assertIn("thinking", m["capabilities"])
+        self.assertIn("reasoning", m["supported_parameters"])
+        status, one, _ = self.req("GET", "/v1/models/" + Q8)
+        self.assertEqual((status, one["reasoning"]["default_effort"]), (200, "xhigh"))
+        self.assertEqual(self.req("GET", "/v1/models/no/such")[0], 404)
+
+    def test_a_level_with_thinking_off_turns_thinking_on(self):
+        # Templates such as Qwen4's fail "low" + enable_thinking=false: the level wins.
+        self.mode("m5", mode="efforts_advertised")
+        time.sleep(1.2)
+        status, _, _, _ = self.chat(Q8, reasoning_effort="low", enable_thinking=False)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.efforts_seen()[-1], "low")
+        # the dashboard's recent requests show the level each request ran with
+        recent = lambda: self.req("GET", "/api/stats")[1]["recent"]
+        self.wait_for(lambda: recent() and recent()[0].get("thinking") == "low", msg="thinking logged")
+        self.chat(Q8)
+        self.wait_for(lambda: recent()[0].get("thinking") == "default", msg="default logged")
 
     def test_other_bad_requests_still_fail(self):
         self.mode("m5", mode="bad_request")

@@ -93,7 +93,7 @@
   <button id="newChat" title="Start a new conversation">New chat</button>
   <button id="themeBtn" aria-label="Theme">Theme: auto</button>
   <div class="opts" style="flex-basis:100%">
-    <label><input type="checkbox" id="think" checked> Thinking</label>
+    <label id="thinkLbl" title="How much the model thinks before it answers (the levels this model offers)">Thinking <select id="think" aria-label="Thinking level"></select></label>
     <label>Max reply tokens <input type="number" id="maxTok" min="16" step="256" value="4096"></label>
     <label>Temperature <input type="number" id="temp" min="0" max="2" step="0.1" placeholder="model's"></label>
     <span id="loadState"></span>
@@ -130,12 +130,14 @@
   themeBtn.addEventListener('click', () => { const c = store('theme'); const n = c === 'light' ? 'dark' : c === 'dark' ? 'auto' : 'light'; store('theme', n); applyTheme(n); });
 
   // ---------------------------------------------------------------- models (from the proxy)
-  let MODELS = [], ST = null;
+  let MODELS = [], ST = null, THINK = {};
   const sel = $('#model');
   const mname = id => { const m = ST && ST.machines.find(x => x.id === id); return m ? m.name : id; };
   async function loadModels() {
     try {
-      ST = await fetch('/api/state').then(r => r.json());
+      let v = { data: [] };
+      [ST, v] = await Promise.all([fetch('/api/state').then(r => r.json()), fetch('/v1/models').then(r => r.ok ? r.json() : v).catch(() => v)]);
+      THINK = Object.fromEntries((v.data || []).map(x => [x.id, x.reasoning]));
       const eff = ST.effective_default;
       const effModel = eff ? ST.models.find(x => x.id === eff[0]) : null;
       MODELS = [{ id: 'default', label: 'Default (automatic' + (eff ? ': ' + eff[0].split('/').pop() + ' on ' + mname(eff[1]) : '') + ')', vision: !!(effModel && effModel.vision) }]
@@ -155,6 +157,7 @@
   function showModelState() {
     const m = current(), tag = $('#modelTag'), st = $('#loadState');
     tag.hidden = !m.id; tag.textContent = m.vision ? 'sees images' : 'text only';
+    fillThink();
     if (!ST) { st.textContent = ''; return; }
     if (m.category) {
       const now = m.category.now || [];
@@ -176,9 +179,31 @@
 
   // ---------------------------------------------------------------- options
   const think = $('#think'), maxTok = $('#maxTok'), temp = $('#temp');
-  if (store('chatThink') === '0') think.checked = false;
   if (store('chatMaxTok')) maxTok.value = store('chatMaxTok');
-  think.addEventListener('change', () => store('chatThink', think.checked ? '1' : '0'));
+  // Thinking levels come from /v1/models ("reasoning": {supported_efforts, default_effort}); "none" = thinking off.
+  let thinkFor = null;
+  function fillThink() {
+    const id = current().id, r = THINK[id], lbl = $('#thinkLbl'), want = store('chatThink');
+    lbl.hidden = !r;
+    const levels = r ? r.supported_efforts || [] : [], key = id + '|' + levels.join(',');
+    if (key === thinkFor) return;  // refreshed every 5 s: keep the user's pick while nothing changed
+    thinkFor = key; think.textContent = '';
+    if (!r) return;
+    const dflt = r.default_effort, onOff = levels.filter(x => x !== 'none').length <= 1;
+    levels.forEach(v => {
+      const o = el('option', null, v === 'none' ? 'off' : onOff ? 'on' : v + (v === dflt ? ' (default)' : '')); o.value = v; think.appendChild(o);
+    });
+    const saved = want === '0' ? 'none' : want === '1' ? dflt : want;
+    think.value = levels.includes(saved) ? saved : (dflt && levels.includes(dflt) ? dflt : levels[0]);
+  }
+  think.addEventListener('change', () => store('chatThink', think.value));
+  function thinkingFields() {
+    const r = THINK[current().id], v = think.value;
+    if (!r || !v) return {};
+    if (v === 'none') return { chat_template_kwargs: { enable_thinking: false }, enable_thinking: false };
+    return (r.supported_efforts || []).filter(x => x !== 'none').length > 1 ? { reasoning_effort: v }
+      : { chat_template_kwargs: { enable_thinking: true }, enable_thinking: true };
+  }
   maxTok.addEventListener('change', () => store('chatMaxTok', maxTok.value));
 
   // ---------------------------------------------------------------- images
@@ -247,7 +272,7 @@
     busy = true; sendBtn.textContent = 'Stop'; ctrl = new AbortController();
 
     const body = { model, messages: history, stream: true, stream_options: { include_usage: true }, max_tokens: Number(maxTok.value) || 4096,
-                   chat_template_kwargs: { enable_thinking: think.checked }, enable_thinking: think.checked };
+                   ...thinkingFields() };
     if (temp.value !== '') body.temperature = Number(temp.value);
     let served = {};
     const t0 = performance.now(); let tFirst = null, tThinkEnd = null, answer = '', reasoning = '', usage = null, chunks = 0, inThink = false, err = null;

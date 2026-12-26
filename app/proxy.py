@@ -37,7 +37,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -48,7 +48,7 @@ import reasoning  # noqa: E402  (reasoning levels mapped onto what a model accep
 import pdfparts  # noqa: E402  (PDF content parts -> page images for vision models)
 import cloudroute  # noqa: E402  (cloud models behind the privacy gatekeeper)
 
-VERSION = "4.0.0"
+VERSION = "4.0.1"
 STARTED = time.time()
 
 
@@ -411,13 +411,14 @@ class Fleet:
                 status, data = None, None
             if status == 200 and isinstance(data, dict) and data.get("server") == "LocalLLMServer":
                 online, kind, info = True, "localllmserver", data
-                models = [{"id": x["id"], "vision": bool(x.get("vision")), "efforts": x.get("reasoning_efforts")}
-                          for x in data.get("models") or []]
+                models = [{"id": x["id"], "vision": bool(x.get("vision")), "efforts": x.get("reasoning_efforts"),
+                           "reasoning": x.get("reasoning")} for x in data.get("models") or []]
             else:  # any OpenAI-compatible server
                 status, data = self._get_json(b["url"] + "/v1/models", HEALTH_TIMEOUT, hdrs)
                 if status == 200 and isinstance(data, dict):
                     online, kind = True, "openai"
-                    models = [{"id": x["id"], "vision": False, "efforts": x.get("reasoning_efforts")}
+                    models = [{"id": x["id"], "vision": "vision" in (x.get("capabilities") or []),
+                               "efforts": x.get("reasoning_efforts"), "reasoning": x.get("reasoning")}
                               for x in data.get("data") or [] if x.get("id")]
                 else:
                     error = f"HTTP {status} from /v1/models"
@@ -595,18 +596,21 @@ class Fleet:
         return int(v) if isinstance(v, (int, float)) and v > 0 else None
 
     def model_meta(self, model):
-        """{"context_length", "vision", "reasoning_efforts"} for /v1/models, from the machines that serve it."""
-        ctx, vision, efforts = [], False, None
+        """{"context_length", "vision", "reasoning_efforts", "reasoning"} for /v1/models, from the machines that
+        serve it. "reasoning" is OpenRouter's {supported_efforts, default_effort, ...} as the machine reports it."""
+        ctx, vision, efforts, think = [], False, None, None
         for bid in self.all_models().get(model, []):
             m = self.machine(bid)
             for x in m.models:
                 if x["id"] == model:
                     vision = vision or bool(x["vision"])
                     efforts = efforts or x.get("efforts")
+                    think = think or (x.get("reasoning") if isinstance(x.get("reasoning"), dict) else None)
             c = self.context_of(bid)
             if c:
                 ctx.append(c)
-        return {"context_length": max(ctx) if ctx else None, "vision": vision, "reasoning_efforts": efforts}
+        return {"context_length": max(ctx) if ctx else None, "vision": vision, "reasoning_efforts": efforts,
+                "reasoning": think}
 
     def category(self, name):
         """(category name, settings) if `name` is a category, else (None, None)."""
@@ -820,6 +824,37 @@ def conversation_of(body):
 
 
 _learned_efforts = {}         # model -> reasoning levels named in a machine's error message
+
+
+def thinking_fields(meta, vision=False):
+    """reasoning_efforts / reasoning / supported_parameters / capabilities for a /v1/models entry, so apps can offer
+    a thinking-level picker. Uses the machine's own "reasoning" object (LocalLLMServer 1.5+), else builds one from
+    its reasoning_efforts list (older servers)."""
+    if not meta:
+        return reasoning.model_fields(None, vision)
+    eff = meta.get("reasoning_efforts")
+    out = reasoning.model_fields({"thinking": True, "efforts": eff, "default": None, "tools": True,
+                                  "can_disable": True}, vision)
+    if not eff:
+        out.pop("reasoning_efforts", None)
+    if isinstance(meta.get("reasoning"), dict) and meta["reasoning"].get("supported_efforts"):
+        out["reasoning"] = dict(out["reasoning"], **meta["reasoning"])
+    return out
+
+
+def thinking_label(body, mid=None):
+    """The thinking level a request runs with on model `mid` ("low", "off", "high (default)" ...), for the
+    dashboard. Without a model (still waiting), or for a model that reports no levels: only what the client asked."""
+    meta = fleet.model_meta(mid) if mid else {}
+    r = meta.get("reasoning") if isinstance(meta.get("reasoning"), dict) else {}
+    eff = meta.get("reasoning_efforts") or r.get("supported_efforts")
+    if eff:
+        return reasoning.effective(body, {"thinking": True, "efforts": eff, "default": r.get("default_effort")})
+    level = reasoning.requested(body)
+    ctk = body.get("chat_template_kwargs") if isinstance(body.get("chat_template_kwargs"), dict) else {}
+    if (level and level.lower() in reasoning.OFF) or ctk.get("enable_thinking", body.get("enable_thinking")) is False:
+        return "off"
+    return level.lower() if level else None
 
 
 def efforts_for(bid, mid):
@@ -1093,6 +1128,13 @@ class Handler(BaseHTTPRequestHandler):
         if route in ("/health", "/admin/health"):
             up = [b for b in state.get("backends") if fleet.machine(b).online]
             return self._json(200 if up else 503, {"ok": bool(up), "machines_online": len(up)})
+        if route.startswith(("/v1/models/", "/models/")):
+            # One model (OpenAI's GET /v1/models/{id}); ids may contain "/".
+            mid = unquote(route.split("/models/", 1)[1])
+            found = next((e for e in self._models_list()["data"] if e.get("id") == mid), None)
+            if found:
+                return self._json(200, found)
+            return self._error(404, f"The model '{mid}' does not exist", code="model_not_found")
         if route in ("/v1/models", "/models"):
             return self._json(200, self._models_list())
         if route == "/api/state":
@@ -1160,9 +1202,10 @@ class Handler(BaseHTTPRequestHandler):
                 e.update(context_length=ctx, max_context_length=ctx, max_model_len=ctx)
             if metas:
                 e["vision"] = any(x["vision"] for x in metas)
-                eff = next((x["reasoning_efforts"] for x in metas if x["reasoning_efforts"]), None)
-                if eff:
-                    e["reasoning_efforts"] = eff
+                # Thinking levels of the first model in the chain that has any (requests that fall back to another
+                # model get their level mapped onto that model's, see reasoning.normalize).
+                head = next((x for x in metas if x["reasoning"] or x["reasoning_efforts"]), None)
+                e.update(thinking_fields(head, e["vision"]))
             if priority is not None:
                 e["priority"] = sched_mod.PRIORITY_NAMES.get(priority, priority)
             if description:
@@ -1720,6 +1763,7 @@ class Handler(BaseHTTPRequestHandler):
         conv, est = conversation_of(body)
         job = sched.new_job(prio, tag=tag, category=cname, requested=requested or "default", ip=ip,
                             stream=bool(body.get("stream")), weight=weight, conv=conv, prompt_est=est)
+        job.thinking = thinking_label(body)  # what the client asked for; the real level once a machine is chosen
         self._schedule(job, requested, body, rec, t0)
         return job
 
@@ -1946,6 +1990,7 @@ class Handler(BaseHTTPRequestHandler):
         note = reasoning.normalize(out, efforts_for(bid, mid))
         if note:
             self._effort_note = note
+        job.thinking = rec["thinking"] = thinking_label(out, mid)  # shown in the live queue and recent requests
         if mid in STRIP_TOOLS_MODELS and out.get("tools"):
             for f in ("tools", "tool_choice", "parallel_tool_calls"):
                 out.pop(f, None)
