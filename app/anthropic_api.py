@@ -1,8 +1,8 @@
 """Translating between the OpenAI chat format (what the proxy and its clients speak) and Anthropic's Messages API.
 
 Anthropic's own OpenAI-compatible endpoint drops prompt caching and thinking signatures, so the proxy translates
-itself. Shapes follow the Messages API (anthropic-version 2026-10-21) as documented in the claude-api skill and the
-streaming/thinking pages of the Claude docs.
+itself. Shapes follow the Messages API (anthropic-version 2026-10-21) as documented in the
+Claude docs (Messages API, streaming, thinking).
 
 Request (to_messages_request):
 - Leading "system"/"developer" messages become the top-level `system` (a list of text blocks). A system message
@@ -17,11 +17,11 @@ Request (to_messages_request):
   share a message), and user text that follows goes after them in the same message.
 - tools -> {name, description, input_schema[, strict]}; tool_choice auto/none/required/{function} ->
   auto/none/any/tool, parallel_tool_calls=false -> disable_parallel_tool_use. Models that reject forced tool use
-  (Opus 5.5, Sonnet 5.5, Fable/Mythos 5.1+) get "auto" instead of any/tool (documented 400 otherwise).
+  (Opus 5.5+, Sonnet 5.5+, Fable/Mythos 5.1+) get "auto" instead of any/tool (documented 400 otherwise).
 - stop (string or list) -> stop_sequences (whitespace-only entries dropped).
 - max_tokens / max_completion_tokens -> max_tokens; when absent DEFAULT_MAX_TOKENS (16000) for non-streaming and
-  DEFAULT_MAX_TOKENS_STREAM (32000) for streaming requests, clamped to the model's output ceiling. The skill
-  recommends ~16000 / ~64000; 32000 is a compromise so a budget reservation stays sane. NOTE for budget.py: its
+  DEFAULT_MAX_TOKENS_STREAM (32000) for streaming requests, clamped to the model's output ceiling. Anthropic
+  recommends ~16000 / ~64000; 32000 is a compromise so a budget reservation stays sane. budget.py: its
   default reservation cap (8192) is lower than these; reserve with default_max_tokens(stream) for Anthropic.
 - temperature, top_p, top_k are dropped: on API version 2026-10-21 any of them is a 400 on every model.
 - "user", "metadata" and other client fields are never copied.
@@ -120,6 +120,9 @@ def model_caps(model_id):
     elif fam == "opus" and v >= (5, 0):
         caps.update(thinking="adaptive", default_on=True, off="disabled_le_high", efforts=all5, prefill=False,
                     forced_tool=True, max_output=128000)
+    elif fam == "sonnet" and v >= (5, 6):              # always thinks: neither "disabled" nor "between_tools"
+        caps.update(thinking="adaptive", default_on=True, off="low_effort", efforts=all5, prefill=False,
+                    forced_tool=False, max_output=128000)
     elif fam == "sonnet" and v >= (5, 5):
         caps.update(thinking="adaptive", default_on=True, off="between_tools", efforts=all5, prefill=False,
                     forced_tool=False, max_output=128000)

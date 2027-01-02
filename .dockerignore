@@ -1,4 +1,7 @@
 .git
+.github/
+docs/
+tools/
 .env
 config/
 dist/
@@ -8,3 +11,4 @@ backups/
 **/.DS_Store
 *.md
 *.sh
+sandbox/

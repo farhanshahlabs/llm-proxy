@@ -12,6 +12,9 @@ right values to disk.
 - MAC and IPv6 stand-ins are matched without case: models sometimes change it.
 - Tool-call arguments are JSON text: there the real value is JSON-escaped (a password with `"` or `\\` must come out
   as `\\"` / `\\\\`), so the client's JSON parser gets the right characters.
+- With `links` (links.py) a placeholder in a web address that the value has nothing to do with stays as it is. For that the
+  end of the address has to be known, and in tool calls the end of the arguments: they are held back from the first
+  placeholder on (a file without private values still streams).
 - A placeholder-shaped token the vault never issued (the model invented `__SECRET_9__`) is left as it is and
   reported in `unknown_placeholders`.
 """
@@ -19,6 +22,8 @@ import copy
 import ipaddress
 import json
 import re
+
+from . import links as links_mod
 
 # Placeholder shape the vault issues (upper-case kind, number). Only this shape is reported as "unknown":
 # lower-case `name_2` text is far too common on its own.
@@ -114,8 +119,9 @@ class _Entry:
 class _Table:
     """The mappings, indexed by first character, longest key first."""
 
-    def __init__(self, mappings):
+    def __init__(self, mappings, links=None):
         self.mappings = dict(mappings or {})
+        self.links = links
         self.index = {}
         starters = set()
         for key, real in self.mappings.items():
@@ -130,6 +136,10 @@ class _Table:
         for entries in self.index.values():
             entries.sort(key=lambda e: -e.length)
         self.starter = re.compile("[" + "".join(re.escape(c) for c in sorted(starters)) + "]") if starters else None
+
+    def key_at(self, buf, j, length):
+        seg = buf[j:j + length]
+        return seg if seg in self.mappings else next((k for k in self.mappings if k.lower() == seg.lower()), seg)
 
     def match_at(self, buf, j, prev, final, json_escape):
         """At buf[j]: (length, replacement), False (no placeholder starts here) or None (hold: undecided yet)."""
@@ -159,8 +169,28 @@ class _Table:
         return False
 
 
-def _restore(table, buf, prev, final, json_escape):
-    """Core matcher shared by restore_text and StreamRestorer: (output, characters consumed, last 2 input chars)."""
+_TOKEN_END = re.compile(r"[\s\"'`<>|]")
+
+
+def _in_link(token, buf, j, length, final):
+    """The web address around buf[j:j+length], "" when there is none, None when its end isn't there yet. token: the text
+    that came before buf since the last blank or quote."""
+    ends = list(_TOKEN_END.finditer(buf, 0, j))
+    before = buf[ends[-1].end():j] if ends else token + buf[:j]
+    if ":" not in before and "/" not in before and "www." not in before.lower():
+        return ""
+    start = links_mod.START.search(before)
+    if start is None:
+        return ""
+    m = _TOKEN_END.search(buf, j + length)
+    if m is None and not final and len(buf) - j < 4000:
+        return None
+    return before[start.start():] + buf[j:m.start() if m else len(buf)]
+
+
+def _restore(table, buf, prev, final, json_escape, token="", stop=False):
+    """Core matcher shared by restore_text and StreamRestorer: (output, characters consumed, last 2 input chars).
+    stop=True ends before the first placeholder."""
     if table.starter is None:
         return buf, len(buf), (prev + buf)[-2:]
     out = []
@@ -182,7 +212,17 @@ def _restore(table, buf, prev, final, json_escape):
         if res is False:
             out.append(buf[j])
             i = j + 1
+        elif stop:
+            break
         else:
+            if table.links is not None and not json_escape:
+                link = _in_link(token, buf, j, res[0], final)
+                if link is None:
+                    break
+                if link and not table.links.ok(link, table.key_at(buf, j, res[0])):
+                    res = (res[0], buf[j:j + res[0]])
+            elif table.links is not None and not table.links.ok_in_call(token + buf, len(token) + j, len(token) + j + res[0], table.key_at(buf, j, res[0])):
+                res = (res[0], buf[j:j + res[0]])
             out.append(res[1])
             i = j + res[0]
     return "".join(out), i, (prev + buf[:i])[-2:]
@@ -210,6 +250,8 @@ class StreamRestorer:
         self._buf = ""
         self._prev = ""
         self._tail = ""
+        self._token = ""               # what came before _buf since the last blank; for tool calls everything
+        self._holding = False
         self.unknown_placeholders = set()
 
     def _watch(self, text):
@@ -227,15 +269,32 @@ class StreamRestorer:
             return ""
         self._watch(text)
         self._buf += text
-        out, used, self._prev = _restore(self._table, self._buf, self._prev, False, self.json_escape)
+        if self._holding:
+            return ""
+        in_call = self.json_escape and self._table.links is not None
+        out, used, self._prev = _restore(self._table, self._buf, self._prev, False, self.json_escape, self._token, stop=in_call)
+        self._remember(self._buf[:used])
         self._buf = self._buf[used:]
+        if in_call and self._buf and self._table.starter is not None:
+            hit = self._table.match_at(self._buf, 0, self._prev, True, True)
+            self._holding = isinstance(hit, tuple) and len(self._buf) > hit[0]
         return out
+
+    def _remember(self, used):
+        if self._table.links is None:
+            return
+        if self.json_escape:
+            self._token += used
+            return
+        ends = list(_TOKEN_END.finditer(used))
+        self._token = (used[ends[-1].end():] if ends else self._token + used)[-4000:]
 
     def flush(self):
         if not self._buf:
             return ""
-        out, used, self._prev = _restore(self._table, self._buf, self._prev, True, self.json_escape)
-        self._buf = ""
+        out, used, self._prev = _restore(self._table, self._buf, self._prev, True, self.json_escape, self._token)
+        self._remember(self._buf)
+        self._buf, self._holding = "", False
         return out
 
     @property

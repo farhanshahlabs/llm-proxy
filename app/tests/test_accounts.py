@@ -14,11 +14,12 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 import accounts as accounts_mod  # noqa: E402
-import secretbox  # noqa: E402
+from privacykit import secretbox  # noqa: E402
 from accounts import Accounts  # noqa: E402
 
-KEY = "sk-test-Abc123SECRETxyz7890-qwerty-tail9876"
-KEY2 = "sk-other-ZZZ999SECRETyyy111-asdfgh-tail5555"
+# Made up, and written in two parts, so that no scanner for keys takes them for real ones.
+KEY = "sk-" "test-Abc123SECRETxyz7890-qwerty-tail9876"
+KEY2 = "sk-" "other-ZZZ999SECRETyyy111-asdfgh-tail5555"
 CATALOG = {"models": {
     "claude-x": {"providers": {"anthropic": "claude-x", "openrouter": "anthropic/claude-x"},
                  "price": {"in": 4.0, "out": 20.0}},

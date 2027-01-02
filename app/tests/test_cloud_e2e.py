@@ -8,13 +8,13 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import secretbox  # noqa: E402
+from privacykit import secretbox  # noqa: E402
 from fake_provider import FakeProvider  # noqa: E402
 from test_proxy import ProxyCase, Q4, Q8  # noqa: E402
 
 ADMIN = {"X-Admin-Key": "admin-key-for-tests-123"}
 SECRET_TEXT = ("ECHO my router is at 192.168.1.20 and the wifi password: Sunflower-77-xyz, "
-               "token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U")
+               "token eyJhbGciOiJIUzI1" "NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U")
 
 
 @unittest.skipUnless(secretbox.AESGCM, "the cloud features need the cryptography package")
@@ -86,7 +86,7 @@ class TestCloudPrivacy(CloudCase):
         self.assertNotIn("user", r["body"])
 
     def test_private_keys_are_kept_local(self):
-        pem = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n-----END PRIVATE KEY-----"
+        pem = "-----BEGIN PRIV" "ATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n-----END PRIVATE KEY-----"
         before = len(self.sent())
         st, data, headers = self.ask("check this key\n" + pem)
         self.assertEqual(st, 200)
@@ -122,6 +122,11 @@ class TestCloudBudgetsAndFailover(CloudCase):
         self.assertEqual(self.admin("POST", "cloud/budgets", {"scope": "all", "unit": "usd", "period": "day", "limit": 0.000001})[0], 200)
         st, data, headers = self.ask("hello", max_tokens=1000)
         self.assertEqual((st, data["error"]["code"]), (429, "budget_exceeded"))
+        # The same as the Settings page says: refused, with the limit and when it starts again. No local model answers instead.
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "settings.html"), encoding="utf-8") as f:
+            page = f.read()
+        self.assertIn("A request that would go over a limit is refused: the program that sent it gets an error that says which limit it is and when it starts again.", page)
+        self.assertRegex(data["error"]["message"], r"^Cloud budget reached: .+ per day .+ It resets at \d{4}-")
 
 
 class TestFailClosed(CloudCase):

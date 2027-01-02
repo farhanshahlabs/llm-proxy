@@ -9,8 +9,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import secretbox  # noqa: E402
-import vault  # noqa: E402
+from privacykit import secretbox  # noqa: E402
+from privacykit import vault  # noqa: E402
 
 KEY = "test-vault-key-0123456789abcdef"
 

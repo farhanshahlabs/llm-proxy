@@ -13,10 +13,10 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import gatekeeper  # noqa: E402
-import images  # noqa: E402
-import sanitize  # noqa: E402
-import vault  # noqa: E402
+from privacykit import gatekeeper  # noqa: E402
+from privacykit import images  # noqa: E402
+from privacykit import sanitize  # noqa: E402
+from privacykit import vault  # noqa: E402
 
 
 def data_url(raw, mime="image/png"):
@@ -53,6 +53,11 @@ class PngTest(unittest.TestCase):
             self.assertNotIn(leak, out)
         self.assertEqual(zlib.decompress(dict(chunks)[b"IDAT"]), b"\x00\xff\x00\x00\x00\x00\xff")
 
+    def test_further_frames_of_an_animation_go(self):
+        raw = make_png([(b"acTL", b"\x00\x00\x00\x02\x00\x00\x00\x00")], [(b"fcTL", b"x" * 26), (b"fdAT", b"\x00\x00\x00\x01secret"), (b"VENd", b"x")])
+        out = decode(images.strip_image_metadata(data_url(raw)))
+        self.assertEqual([t for t, _ in images.png_chunks(out)], [b"IHDR", b"IDAT", b"IEND"])
+
     def test_clean_png_unchanged(self):
         raw = make_png()
         self.assertEqual(decode(images.strip_image_metadata(data_url(raw))), raw)
@@ -77,7 +82,8 @@ SCAN = b"\x12\x34\xff\x00\x56\xff\xd0\x78\x9a\xff\xd1\xbc"                    # 
 
 def make_jpeg():
     return (b"\xff\xd8"
-            + seg(0xE0, b"JFIF\x00\x01\x02\x00\x00\x01\x00\x01\x00\x00")
+            + seg(0xE0, b"JFIF\x00\x01\x02\x00\x00\x01\x00\x01\x01\x02" + b"thumbs")     # with a thumbnail of 1x2 pixels
+            + seg(0xE0, b"JFXX\x00\x10another thumb")
             + seg(0xE1, b"Exif\x00\x00MM\x00*GPSLatitude 60.123456")
             + seg(0xE1, b"http://ns.adobe.com/xap/1.0/\x00<x:xmpmeta>Aino</x:xmpmeta>")
             + seg(0xE2, b"ICC_PROFILE\x00\x01\x01fakeicc")
@@ -113,7 +119,7 @@ class JpegTest(unittest.TestCase):
         markers, rest = jpeg_markers(out)
         self.assertEqual(markers, [0xE0, 0xE2, 0xEE, 0xDB, 0xC0, 0xC4, 0xDA])
         self.assertEqual(rest, SCAN + b"\xff\xd9")
-        for leak in (b"Exif", b"GPS", b"xmpmeta", b"Aino", b"FPXR", b"8BIM", b"Esimerkkikatu"):
+        for leak in (b"Exif", b"GPS", b"xmpmeta", b"Aino", b"FPXR", b"8BIM", b"Esimerkkikatu", b"thumb"):
             self.assertNotIn(leak, out)
         self.assertIn(b"ICC_PROFILE", out)
 
@@ -163,6 +169,14 @@ class WebpTest(unittest.TestCase):
         for leak in (b"GPS", b"Aino", b"EXIF", b"XMP "):
             self.assertNotIn(leak, out)
 
+    def test_an_animation_is_refused_and_unknown_parts_go(self):
+        def webp(*parts):
+            body = b"WEBP" + b"".join(riff_chunk(*p) for p in parts)
+            return data_url(b"RIFF" + struct.pack("<I", len(body)) + body, "image/webp")
+        with self.assertRaises(ValueError):
+            images.strip_image_metadata(webp((b"VP8X", b"\x02" + b"\x00" * 9), (b"ANIM", b"\x00" * 6), (b"ANMF", b"\x00" * 24)))
+        self.assertNotIn(b"Aino", decode(images.strip_image_metadata(webp((b"VP8L", b"\x2f\x01\x00\x00\x00"), (b"NOTE", b"Aino")))))
+
     def test_truncated_webp_refused(self):
         raw = make_webp()
         bad = raw[:4] + struct.pack("<I", len(raw)) + raw[8:40]
@@ -184,17 +198,31 @@ class RefuseTest(unittest.TestCase):
 
 # --- describing and deciding ------------------------------------------------------------------------------------
 
+def says(text, finish="stop"):
+    return {"text": text, "finish": finish, "by": "eye on m1"}
+
+
+def read_number(url):
+    """As an eye would: compares the dots of the picture with the digits."""
+    chunks = dict(images.png_chunks(decode(url)))
+    width = struct.unpack(">I", chunks[b"IHDR"][:4])[0]
+    raw, dot = zlib.decompress(chunks[b"IDAT"]), images._DOT
+    rows = [raw[y * dot * (width + 1) + 1:][:width][dot // 2::dot] for y in range(2, 9)]
+    bits = ["".join("1" if v < 128 else "0" for v in row) for row in rows]
+    return "".join(str(images._DIGITS.index(" ".join(r[x:x + 5] for r in bits))) for x in range(2, len(bits[0]) - 2, 7))
+
+
 class DescribeTest(unittest.TestCase):
     def test_describe_sends_image_and_prompt(self):
         seen = {}
 
         def ask_vision(messages, max_tokens, timeout):
             seen.update(messages=messages, max_tokens=max_tokens, timeout=timeout)
-            return "<think></think>\nText: Living room\nLayout: a dashboard with one card.\n"
+            return says("<think></think>\nSEEN: yes\nText: Living room\nLayout: a dashboard with one card.\n**COMPLETE: Yes.**\n")
 
         url = data_url(make_png())
-        text = images.describe_image(ask_vision, url, timeout=30)
-        self.assertEqual(text, "Text: Living room\nLayout: a dashboard with one card.")
+        text, who = images.describe_image(ask_vision, url, timeout=30)
+        self.assertEqual((text, who), ("Text: Living room\nLayout: a dashboard with one card.", "eye on m1"))
         parts = seen["messages"][0]["content"]
         self.assertIn("ALL visible text", parts[0]["text"])
         self.assertEqual(parts[1], {"type": "image_url", "image_url": {"url": url}})
@@ -202,7 +230,33 @@ class DescribeTest(unittest.TestCase):
 
     def test_unfinished_reasoning_refused(self):
         with self.assertRaises(ValueError):
-            images.describe_image(lambda *a: "<think>The image shows Sara's", data_url(make_png()))
+            images.describe_image(lambda *a: says("<think>The image shows Sara's"), data_url(make_png()))
+
+    def test_a_reading_that_is_not_provably_whole_is_refused(self):
+        whole = "SEEN: yes\nA letter.\nCOMPLETE: yes"
+        self.assertEqual(images.describe_image(lambda *a: says(whole), data_url(make_png()))[0], "A letter.")
+        for answer in (says(whole, "length"), says(whole, None), says("I can't see any image."), says("A letter."), says(""), says(None),
+                       says("SEEN: no\nCOMPLETE: yes"), says("SEEN: yes\nA letter."), says("SEEN: yes\nA letter.\nCOMPLETE: no"),
+                       says("A letter.\nCOMPLETE: yes"), says("SEEN: yes")):
+            with self.assertRaises(ValueError, msg=answer):
+                images.describe_image(lambda *a, answer=answer: answer, data_url(make_png()))
+
+    def test_only_who_reads_the_test_picture_can_see(self):
+        shown = []
+
+        def eye(messages, max_tokens, timeout):
+            url = messages[0]["content"][1]["image_url"]["url"]
+            shown.append(url)
+            return says(" ".join(read_number(url)))         # "4 0 7 1 9 3"
+        self.assertEqual(images.can_see(eye), "eye on m1")
+        self.assertEqual(images.can_see(eye), "eye on m1")
+        self.assertNotEqual(shown[0], shown[1])             # never the same number: it can't be learned
+        self.assertIsNone(images.can_see(lambda *a: says("The picture shows the number 123456.")))
+        self.assertIsNone(images.can_see(lambda *a: says(None)))
+
+    def test_every_digit_is_drawn(self):
+        for n in ("012345", "678901"):
+            self.assertEqual(read_number(images.number_picture(n)), n)
 
     def test_describe_refuses_links_and_propagates_errors(self):
         with self.assertRaises(ValueError):

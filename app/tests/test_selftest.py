@@ -11,9 +11,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import gatekeeper  # noqa: E402
-import sanitize  # noqa: E402
-import selftest  # noqa: E402
+from privacykit import gatekeeper  # noqa: E402
+from privacykit import sanitize  # noqa: E402
+from privacykit import selftest  # noqa: E402
 
 _DATA = re.compile(r"<<<DATA (\w+)>>>\n([\s\S]*)\n<<<END DATA \1>>>")
 
@@ -88,8 +88,7 @@ class RunTest(unittest.TestCase):
         gk = oracle_gatekeeper()
         r = selftest.run_selftest(sanitize, gatekeeper=gk)
         g, c = r["gatekeeper"], r["code"]
-        # Every model-only item is found. (One "aino" is left in the agent sample while sanitize.py skips
-        # tool-call arguments under the key "file": neither the code nor the model is shown that text.)
+        # Every model-only item is found.
         self.assertGreaterEqual(g["model_items"]["rate"], 0.9, selftest.format_report(r))
         for smp in r["samples"]:
             self.assertEqual([i for i in smp["gatekeeper"]["missed"] if i["detector"] == "model"], [], smp["id"])
@@ -111,6 +110,43 @@ class RunTest(unittest.TestCase):
         r = selftest.run_selftest(sanitize, samples_dir=os.path.join(selftest.SAMPLES_DIR, "nope"))
         self.assertFalse(r["ok"])
         self.assertIn("could not load", r["error"])
+
+
+class LastingSetTest(unittest.TestCase):
+    def test_what_the_patterns_miss_is_shown(self):
+        s = selftest.run_selftest(sanitize)["set"]
+        self.assertEqual(s["total"], sum(k["total"] for k in s["kinds"]))
+        self.assertEqual(s["missed"], sum(k["missed"] for k in s["kinds"]))
+        self.assertIsNone(s["missed_with_model"])
+        names = next(k for k in s["kinds"] if k["name"].startswith("Names with"))
+        self.assertEqual(names["missed"], names["total"])               # nobody but a model can know a name
+        self.assertEqual(len(names["examples"]), names["missed"])
+        self.assertTrue(all(x["text"] and x["secret"] for x in names["examples"]))
+        self.assertEqual(s["harmless"]["changed"], 0, s["harmless"]["examples"])
+
+    def test_with_a_model(self):
+        names = ["Sara", "Mikko", "Virtanen", "Pekka"]
+
+        def ask(messages, max_tokens, timeout):
+            chunk = _DATA.search(messages[-1]["content"]).group(2)
+            found = [{"text": n, "type": "person"} for n in names if n in chunk]
+            return json.dumps({"verdict": "anonymise" if found else "send", "items": found})
+        s = selftest.run_set(sanitize, None, gatekeeper.Gatekeeper(ask, {"model": "m"}))
+        self.assertGreater(s["missed_with_model"], 0)                    # it doesn't know Markus
+        self.assertLess(s["missed_with_model"], s["missed"])
+        self.assertEqual(s["harmless"]["with_model"]["changed"], 0)
+
+    def test_a_kind_that_is_switched_off_is_missed(self):
+        s = selftest.run_set(sanitize, {"kinds": {"phone": False}})
+        phones = next(k for k in s["kinds"] if k["name"].startswith("Personal numbers"))
+        self.assertGreater(phones["missed"], 5)
+
+    def test_the_page_shows_numbers_and_no_percentage(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(selftest.SAMPLES_DIR)), "settings.html"), encoding="utf-8") as fh:
+            page = fh.read()
+        part = page[page.index("8. self-test"):page.index("9. log")]
+        self.assertNotRegex(part, r"['\"`]%|\* 100")
+        self.assertIn("testSet(out, d.set)", part)
 
 
 class EvaluateTest(unittest.TestCase):

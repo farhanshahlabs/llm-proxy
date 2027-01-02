@@ -21,14 +21,15 @@ Account status (what `mark()` does with the outcome of a request):
 Cooldowns and breaker counts are kept in memory only; "empty" and "disabled" are saved.
 """
 
-import json
 import os
+import json
 import re
 import secrets
 import threading
 import time
 from collections import OrderedDict
 
+import keep
 from budget import model_entry, price_for, price_known
 
 COOLDOWN_DEFAULT = 30
@@ -53,11 +54,13 @@ class Accounts:
     budget_left:  optional callback(canonical_model, public_account_view) -> bool; False skips the account.
     spend_of:     optional callback(account_id) -> dict shown as "spend_period" in the public view.
     alert:        optional callback(key, title, text), called when an account becomes empty or disabled.
+    changed:      optional callback(), called when something the Settings page shows is different.
     """
 
     def __init__(self, data_dir, box, budget_left=None, spend_of=None, alert=None, clock=time.time,
-                 sticky_max=STICKY_MAX):
+                 sticky_max=STICKY_MAX, changed=lambda: None):
         self.data_dir = data_dir
+        self.changed = changed
         self.box = box
         self.budget_left = budget_left
         self.spend_of = spend_of
@@ -73,23 +76,16 @@ class Accounts:
 
     # ---- storage
     def _load(self):
-        try:
-            with open(self.path, encoding="utf-8") as f:
-                data = json.load(f)
-        except FileNotFoundError:
-            data = {}
+        data, self.problem = keep.read(self.path)
+        data = data or {}
         data.setdefault("version", 1)
         data.setdefault("accounts", [])
         data.setdefault("order", {})
         return data
 
     def _save(self):
-        tmp = self.path + ".tmp"
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(self._data, f, indent=2)
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, self.path)
+        keep.write(self.path, self._data)
+        self.changed()
 
     def _find(self, account_id):
         for a in self._data["accounts"]:
@@ -175,6 +171,14 @@ class Accounts:
             self._need(account_id)["enabled"] = bool(enabled)
             self._save()
 
+    def set_trust(self, account_id, level):
+        """"untrusted" (as every account starts), or "limited": the provider has promised to keep nothing. Never "trusted"."""
+        if level not in ("untrusted", "limited"):
+            raise ValueError("a cloud account can be untrusted or limited")
+        with self._lock:
+            self._need(account_id)["trust"] = level
+            self._save()
+
     def set_label(self, account_id, label):
         with self._lock:
             a = self._need(account_id)
@@ -227,6 +231,41 @@ class Accounts:
             raise ValueError("cannot read the API key of this account (PROXY_VAULT_KEY changed?); enter the key again "
                              "on the Settings page") from e
 
+    # ---- all of them, for a backup
+    def raw(self):
+        with self._lock:
+            return json.loads(json.dumps(self._data))
+
+    def with_keys(self):
+        """(everything, with the keys as plain text, labels of the accounts whose key can't be read). Only for backup.py, which encrypts it."""
+        data, unread = self.raw(), []
+        for a in data["accounts"]:
+            try:
+                a["key"] = self.box.open_text(a["key"], aad=a["id"].encode())
+            except ValueError:
+                a["key"] = ""
+                unread.append(a.get("label") or a["provider"])
+        return data, unread
+
+    def replace(self, data, sealed=False):
+        """All accounts at once, as with_keys() gave them (sealed: as raw() did). Raises ValueError and changes nothing if one isn't sound."""
+        new = {"version": 1, "accounts": [], "order": {str(m): [str(i) for i in ids] for m, ids in (data.get("order") or {}).items()}}
+        for a in data.get("accounts") or []:
+            a = dict(a)
+            if not (isinstance(a.get("id"), str) and isinstance(a.get("key"), str) and _PROVIDER_RE.match(str(a.get("provider")))):
+                raise ValueError("a cloud account in it is not complete")
+            if not sealed:
+                a["base_url"] = self._clean_url(a.get("base_url"))
+                if not a["key"]:
+                    a.update(enabled=False, status="disabled", status_reason="its key was not in the backup: enter it again")
+                a["key"] = self.box.seal_text(a["key"], aad=a["id"].encode())
+            new["accounts"].append(a)
+        with self._lock:
+            self._data = new
+            self._rt.clear()
+            self._sticky.clear()
+            self._save()
+
     # ---- status
     def _set_status(self, a, status, reason, recheck_at=0):
         if a.get("status") != status:
@@ -273,6 +312,7 @@ class Accounts:
                 except (TypeError, ValueError):
                     wait = COOLDOWN_DEFAULT
                 rt["cooldown_until"] = now + min(max(wait, 1.0), COOLDOWN_MAX)
+                self.changed()
             elif kind == "quota":
                 if a["status"] != "empty":
                     notify = ("empty", "Cloud account is empty",
@@ -292,6 +332,7 @@ class Accounts:
                 rt["fails"] += 1
                 if rt["fails"] >= BREAKER_FAILURES:
                     rt["open_until"] = now + BREAKER_OPEN_SECONDS
+                    self.changed()
                     rt["reason"] = reason or f"{kind} errors"
             if changed:
                 self._save()
@@ -334,7 +375,7 @@ class Accounts:
         view = {"id": a["id"], "provider": a["provider"], "label": a["label"], "key_hint": a.get("key_hint", "…"),
                 "base_url": a.get("base_url"), "status": status, "status_reason": reason,
                 "status_since": a.get("status_since"), "cooldown_until": int(until) if until else None,
-                "enabled": bool(a.get("enabled", True)), "order": default.index(a["id"]) if a["id"] in default else None,
+                "enabled": bool(a.get("enabled", True)), "trust": "limited" if a.get("trust") == "limited" else "untrusted", "order": default.index(a["id"]) if a["id"] in default else None,
                 "created": a.get("created"), "spend_period": None}
         return view
 

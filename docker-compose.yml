@@ -6,15 +6,26 @@ name: llmproxydocker
 services:
   llm-proxy:
     build: .
-    image: localllmproxy:latest
+    image: localllmproxy:4.11.1    # the version, so an update never replaces the image of the one before
     container_name: llm-proxy
     restart: unless-stopped
+    mem_limit: ${PROXY_MEMORY:-2g}  # usually under 200 MB; a request of 100 MB with pictures takes about 700 MB for a moment
+    cpus: ${PROXY_CPUS:-2}          # idle next to nothing. A computer with one processor needs PROXY_CPUS=1
+    pids_limit: 3000                # each of up to 2,000 connections is a thread
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}
     init: true                      # so "docker compose stop" stops it right away
     ports:
-      - "${PROXY_PORT:-8333}:8000"  # host port : container port (change PROXY_PORT in .env)
+      # Address on this computer : host port : container port. 127.0.0.1 = only this computer; for the other computers
+      # in your network set PROXY_BIND=0.0.0.0 in .env.
+      - "${PROXY_BIND:-127.0.0.1}:${PROXY_PORT:-8333}:8000"
     environment:
       LLM_PROXY_NAME: "${PROXY_NAME:-Docker LLM Proxy}"
-      LLM_PROXY_ADMIN_KEY: "${PROXY_ADMIN_KEY:-}"   # changing settings needs this key (empty = open)
+      LLM_PROXY_ADMIN_KEY: "${PROXY_ADMIN_KEY:-}"   # to change settings (empty on a new install = made for you)
+      LLM_PROXY_PUBLISHED_ON: "${PROXY_BIND:-127.0.0.1}"   # so that the dashboard can say who reaches it (see ports)
       PROXY_VAULT_KEY: "${PROXY_VAULT_KEY:-}"       # encrypts cloud keys + the privacy vault (cloud features)
       LLM_PROXY_TRUSTED_PROXIES: "${PROXY_TRUSTED_PROXIES:-}"  # reverse proxies whose X-Forwarded-For counts
       TZ: "${TZ:-UTC}"

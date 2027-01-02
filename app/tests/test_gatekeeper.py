@@ -12,9 +12,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import gatekeeper  # noqa: E402
-import sanitize  # noqa: E402
-from gatekeeper import Gatekeeper, merge, parse_answer  # noqa: E402
+from privacykit import gatekeeper  # noqa: E402
+from privacykit import sanitize  # noqa: E402
+from privacykit.gatekeeper import Gatekeeper, merge, parse_answer  # noqa: E402
 
 _DATA = re.compile(r"<<<DATA (\w+)>>>\n([\s\S]*)\n<<<END DATA \1>>>")
 
@@ -104,12 +104,50 @@ class CheckItemsTest(unittest.TestCase):
 
     def test_invented_generic_placeholder_and_short_items_dropped(self):
         v, f, notes = gatekeeper.check_items(
-            self.items(("Pekka", "person"), ("Kitchen", "custom"), ("Living Room", "custom"), ("olohuone", "custom"),
+            self.items(("Esimerkkikatu 12 B 7", "address"), ("Kitchen", "custom"), ("Living Room", "custom"), ("olohuone", "custom"),
                        ("S", "person"), ("__PERSON_1__", "person")),
             self.chunk + " __PERSON_1__")
         self.assertEqual(f, [])
         self.assertEqual(v, "send")                 # nothing left to anonymise
-        self.assertTrue(any("not in the text" in n for n in notes))
+        self.assertTrue(any("example of the prompt" in n for n in notes))
+
+    def test_written_differently_than_the_text(self):
+        for said, text, want in (("Mikko Virtanen", "Dear Virtanen, Mikko: hello", {"Mikko", "Virtanen"}),
+                                 ("Mannerheimintie 5A3", "Lives at Mannerheimintie 5 A 3, second floor", {"Mannerheimintie 5 A 3"}),
+                                 ("Virtanen", "Virtasen talo", {"Virtasen"}),
+                                 ("Anna-Maija Korhonen", "anna maija korhonen came", {"anna maija korhonen"}),
+                                 ("044 71", "the code is 04471 now", {"04471"}),
+                                 ("Mr Mikko Virtanen", "Virtanen was there, and Mikko", {"Mikko", "Virtanen"})):
+            v, f, _n = gatekeeper.check_items(self.items((said, "person")), text)
+            self.assertEqual((v, {x["text"] for x in f}), ("anonymise", want), said)
+
+    def test_what_cant_be_placed_is_not_forgotten(self):
+        for items in (self.items(("Pekka", "person")), self.items(("Matti Virtanen", "person")), self.items()):
+            v, _f, _n = gatekeeper.check_items(items, self.chunk)
+            self.assertEqual(v, gatekeeper.UNPLACED)
+        self.assertEqual(gatekeeper.max_verdict("send", gatekeeper.UNPLACED), "keep_local")
+        self.assertEqual(gatekeeper.check_items(self.items(verdict="send"), self.chunk)[0], "send")
+
+    def test_the_model_is_asked_once_more(self):
+        def run(*answers):
+            asked = []
+
+            def ask(messages, max_tokens, timeout):
+                asked.append(messages)
+                return answers[min(len(asked), len(answers)) - 1]
+            r = Gatekeeper(ask, {"model": "m"}).review([("a", "Dear Virtasuo, hello")])
+            return r["verdict"], {f["text"] for f in r["findings"]}, len(asked), asked
+        wrong = '{"verdict": "anonymise", "items": [{"text": "Matti Korhonen", "type": "person"}]}'
+        right = '{"verdict": "anonymise", "items": [{"text": "Virtasuo", "type": "person"}]}'
+        nothing = '{"verdict": "anonymise", "items": []}'
+        self.assertEqual(run(wrong, right)[:3], ("anonymise", {"Virtasuo"}, 2))
+        self.assertEqual(run(nothing, right)[:3], ("anonymise", {"Virtasuo"}, 2))
+        self.assertEqual(run(wrong)[:3], ("keep_local", set(), 2))
+        self.assertEqual(run(nothing)[:3], ("keep_local", set(), 2))
+        self.assertEqual(run(wrong, '{"verdict": "send", "items": []}')[:3], ("keep_local", set(), 2))   # contradicts itself
+        self.assertEqual(run(wrong, "no idea")[:3], ("keep_local", set(), 2))
+        self.assertEqual(run(right)[:3], ("anonymise", {"Virtasuo"}, 1))
+        self.assertEqual([m["role"] for m in run(wrong)[3][1]], ["system", "user", "assistant", "user"])
 
     def test_extra_allow_words(self):
         _v, f, _n = gatekeeper.check_items(self.items(("Mikko", "person")), self.chunk, allow_words=["mikko"])
@@ -331,7 +369,7 @@ class MergeTest(unittest.TestCase):
         self.assertEqual(merge(self.code, {"verdict": "whatever", "findings": []})["verdict"], "keep_local")
 
     def test_end_to_end_with_anonymiser(self):
-        import vault
+        from privacykit import vault
 
         body = {"messages": [{"role": "user", "content": "Turn off light.sara_room when Sara sleeps; my IP is 10.1.2.3"}]}
         code = sanitize.scan_request(body)

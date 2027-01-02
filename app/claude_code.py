@@ -1,8 +1,8 @@
 """Optional add-on: answering chat requests with the user's Claude Code subscription (`claude -p`).
 
-Off unless the `claude` program is installed AND the lead enables it in settings (available() checks only the
+Off unless the `claude` program is installed AND the admin enables it in settings (available() checks only the
 program). Sign-in: `claude setup-token` once on a computer where you're signed in; the printed token is passed here
-and handed to the child as CLAUDE_CODE_OAUTH_TOKEN. Personal use only (see improvements.md, "Accounts and terms").
+and handed to the child as CLAUDE_CODE_OAUTH_TOKEN. Personal use only (see docs/CLOUD.md).
 
 Claude Code is an agent that can read files and run commands, which would bypass the anonymising. So every run:
 - turns off ALL tools: `--tools ""` (no built-in tools), `--disallowedTools "*"`, `--strict-mcp-config` with an
@@ -35,6 +35,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 
 import anthropic_api
 from cloud import CloudError, has_content as _has_content
@@ -231,6 +232,30 @@ class ClaudeCodeRun:
             if self._finished or any(_has_content(c) for c in got):
                 return
 
+    # ---- the same as a cloud.CloudResponse, for whoever passes the answer on
+    provider, status, tier = "claude_code", 200, None
+
+    @property
+    def complete(self):
+        return self._finished
+
+    def events(self):
+        return iter(self)
+
+    def json(self):
+        """The whole answer as an OpenAI chat.completion dict."""
+        text, last, finish = [], {}, "stop"
+        for chunk in self:
+            for c in chunk.get("choices") or []:
+                text.append((c.get("delta") or {}).get("content") or "")
+                finish = c.get("finish_reason") or finish
+            last = chunk
+        u = self.usage or {}
+        return {"id": last.get("id"), "object": "chat.completion", "created": last.get("created") or int(time.time()), "model": last.get("model"),
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": "".join(text)}, "finish_reason": finish}],
+                "usage": {"prompt_tokens": u.get("prompt_tokens") or 0, "completion_tokens": u.get("completion_tokens") or 0,
+                          "total_tokens": (u.get("prompt_tokens") or 0) + (u.get("completion_tokens") or 0)}}
+
     def __iter__(self):
         return self
 
@@ -273,7 +298,7 @@ class ClaudeCodeRun:
             self._tmp = None
 
 
-def run(openai_body, token, timeout=600, model=None, binary=None, model_name=None):
+def run(openai_body, token, timeout=600, model=None, binary=None, model_name=None, opened=None):
     """Answer an OpenAI chat request with `claude -p`. Returns a ClaudeCodeRun (an iterator of OpenAI chunks).
     Raises CloudError before returning when the request can't be served or the run fails before any content
     (missing program/token, tools in the request, expired login, used-up limit)."""
@@ -330,6 +355,8 @@ def run(openai_body, token, timeout=600, model=None, binary=None, model_name=Non
                 pass
     threading.Thread(target=feed, daemon=True).start()
     r = ClaudeCodeRun(proc, tmp, token, model_name or model or "claude-code", timeout)
+    if opened:
+        opened(r._kill)
     try:
         r.prime()
     except CloudError:

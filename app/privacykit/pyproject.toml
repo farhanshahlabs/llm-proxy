@@ -1,0 +1,25 @@
+# pip install ./privacykit      (or copy the folder: it needs nothing but Python)
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "privacykit"
+description = "Hides what is private in a request to an AI model, and puts it back into the answer"
+requires-python = ">=3.9"
+license = { text = "GPL-3.0-only" }
+readme = "README.md"
+dynamic = ["version"]
+
+[project.optional-dependencies]
+vault = ["cryptography==51.0.1"]
+
+[tool.setuptools]
+packages = ["privacykit"]
+package-dir = { privacykit = "." }
+
+[tool.setuptools.dynamic]
+version = { attr = "privacykit.__version__" }
+
+[tool.setuptools.package-data]
+privacykit = ["*.json", "selftest_samples/*", "README.md"]

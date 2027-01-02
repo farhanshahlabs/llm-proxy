@@ -6,7 +6,7 @@
 #   tzdata         - budget periods in your time zone (TZ in .env)
 # Optional: the Claude Code subscription add-on (personal use only, chat only) needs Node.js and the `claude`
 # program:  docker compose build --build-arg WITH_CLAUDE_CODE=1
-FROM python:3.12-slim
+FROM python:3.12.16-slim-bookworm
 
 ARG WITH_CLAUDE_CODE=0
 ENV PYTHONUNBUFFERED=1 \
@@ -21,7 +21,7 @@ RUN apt-get update \
  && if [ "$WITH_CLAUDE_CODE" = "1" ]; then apt-get install -y --no-install-recommends nodejs npm \
       && npm install -g @anthropic-ai/claude-code && npm cache clean --force; fi \
  && rm -rf /var/lib/apt/lists/* \
- && pip install --no-cache-dir "cryptography>=42"
+ && pip install --no-cache-dir "cryptography==51.0.1"
 
 WORKDIR /app
 COPY app/ /app/

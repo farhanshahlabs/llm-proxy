@@ -104,7 +104,7 @@ class TestRequest(unittest.TestCase):
         self.assertEqual(req(m, tools=TOOLS, parallel_tool_calls=False)["tool_choice"],
                          {"type": "auto", "disable_parallel_tool_use": True})
         # Opus 5.5 / Sonnet 5.5 reject forced tool use: downgraded to auto
-        for model in ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"):
+        for model in ("claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-fable-5-2"):
             self.assertEqual(req(m, model=model, tools=TOOLS, tool_choice="required")["tool_choice"],
                              {"type": "auto"})
         self.assertNotIn("tool_choice", req(m, tool_choice="required"))  # no tools, no choice
@@ -187,6 +187,9 @@ class TestThinking(unittest.TestCase):
     def test_turning_thinking_off(self):
         r = req(self.M, model="claude-opus-5-5", reasoning_effort="none")
         self.assertNotIn("thinking", r)                      # disabled is a 400 there
+        self.assertEqual(r["output_config"], {"effort": "low"})
+        r = req(self.M, model="claude-sonnet-5-6", enable_thinking=False)
+        self.assertNotIn("thinking", r)                      # "between_tools" is a 400 there too
         self.assertEqual(r["output_config"], {"effort": "low"})
         self.assertEqual(req(self.M, model="claude-sonnet-5-5", enable_thinking=False)["thinking"],
                          {"type": "between_tools"})

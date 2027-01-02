@@ -108,23 +108,25 @@ Get-Content .env | Select-String -Pattern '^[A-Z_]+=' | ForEach-Object { ($_.Lin
 grep -o '^[A-Z_]*=' .env
 ```
 
-Expected: `PROXY_PORT=`, `PROXY_NAME=`, `TZ=`, `PROXY_ADMIN_KEY=`, `PROXY_VAULT_KEY=`, `PROXY_TRUSTED_PROXIES=`
-(only the names are printed, not the values).
+Expected: `PROXY_PORT=`, `PROXY_BIND=`, `PROXY_NAME=`, `TZ=`, `PROXY_ADMIN_KEY=`, `PROXY_VAULT_KEY=`, `PROXY_TRUSTED_PROXIES=`,
+`PROXY_MEMORY=`, `PROXY_CPUS=`, `PROXY_DATA_VOLUME=` (only the names are printed, not the values).
 
 ASK THE USER (all optional, defaults are fine):
 
 | Setting | Default | Ask |
 |---|---|---|
 | `PROXY_PORT` | `8333` | Another port on the Docker host? |
+| `PROXY_BIND` | `127.0.0.1` | Should other computers or phones in the network use it? Then `0.0.0.0` |
 | `PROXY_NAME` | `LLM Proxy` | A name for the dashboard? |
 | `TZ` | `UTC` | Their time zone, e.g. `Europe/Berlin` (used for timestamps and cloud budget periods) |
+| `PROXY_CPUS` | `2` | Don't ask: if Docker has only one processor (`docker info --format '{{.NCPU}}'`), set it to `1`, or the container doesn't start |
 
 Edit `.env` with their answers.
 
 ## Step 4 - Set the admin key (strongly recommended)
 
-Without an admin key, anyone who can reach the port can change every setting, and cloud models can't be switched on.
-With one, the dashboard stays readable, changes need the key, and apps need an API key the user approved for normal
+A new install makes its own admin key on the first start (`docker exec llm-proxy cat /data/admin_key`). Setting one in `.env`
+keeps it together with your other settings, and the later steps of this guide read it from there. With a key, the dashboard stays readable, changes need the key, and apps need an API key the user approved for normal
 priority.
 
 ```powershell
@@ -223,7 +225,7 @@ if (-not (Test-Path config\config.json)) { Copy-Item config\config.example.json 
 [ -f config/config.json ] || cp config/config.example.json config/config.json
 ```
 
-The example lists two machines with `.local` URLs and model names from the author's setup. **Replace them** with the
+The file lists two machines with `.local` URLs and model names as an example. **Replace them** with the
 user's answers from Step 7. A minimal file:
 
 ```json
@@ -245,7 +247,7 @@ user's answers from Step 7. A minimal file:
 | `routes` | Per model name: machine ids in order (primary first). Every id must exist in `backends` |
 | `default_chain` | Models used when a request has no `"model"` (or `"model": "default"`), first one first |
 | `aliases` | Short names for models |
-| `categories` | Named model lists with a priority (`chat`, `fast`, `best`, `background` ...); see README |
+| `categories` | Named model lists with a priority (`chat`, `fast`, `best`, `background` ...); see [ROUTING.md](ROUTING.md) |
 
 Model names in `routes`, `default_chain` and `categories` must match exactly what the machines report (e.g.
 `mlx-community/Qwen3.8-27B-4bit`, `llama3.1:8b`). If unsure, leave them out now. Remove the example's `routes`,
@@ -271,18 +273,18 @@ Expected: `config.json is valid`. Otherwise fix the JSON (missing or extra comma
 
 ```powershell
 docker compose build
-docker run --rm localllmproxy:latest python -m unittest discover -s /app/tests
+docker run --rm localllmproxy:4.11.1 python -m unittest discover -s /app/tests
 ```
 
 ```sh
 docker compose build
-docker run --rm localllmproxy:latest python -m unittest discover -s /app/tests
+docker run --rm localllmproxy:4.11.1 python -m unittest discover -s /app/tests
 ```
 
 (Use `docker run`, not `docker compose run`: the tests must not get the keys from `.env`.)
 
-Expected: the build ends with the image `localllmproxy:latest` built; the tests end with `Ran NNN tests` and `OK`
-(about 2 minutes). On `FAILED`, run the tests once more (a slow machine can time out once). If they fail again, stop
+Expected: the build ends with the image `localllmproxy:4.11.1` built; the tests end with `Ran NNN tests` and `OK`
+(10 to 20 minutes). On `FAILED`, run the tests once more (a slow machine can time out once). If they fail again, stop
 and show the failing test names to the user.
 
 ## Step 10 - Start the container
@@ -378,7 +380,7 @@ Tell the user (with their port and the Docker host's address):
 | Dashboard | `http://localhost:8333/dashboard` (sign in at the top with the admin key from `.env`) |
 | Chat page | `http://localhost:8333/` |
 | API for apps on this computer | `http://localhost:8333/v1` |
-| API for other devices | `http://<docker-host-ip>:8333/v1` (find the IP: Windows `ipconfig`, macOS `ipconfig getifaddr en0`, Linux `hostname -I`) |
+| API for other devices | `http://<docker-host-ip>:8333/v1`, only with `PROXY_BIND=0.0.0.0` in `.env` (find the IP: Windows `ipconfig`, macOS `ipconfig getifaddr en0`, Linux `hostname -I`) |
 | Settings (cloud models, budgets, privacy) | `http://localhost:8333/settings` (admin only) |
 
 And:
@@ -406,6 +408,7 @@ And:
 | Apply changes to `.env` | `docker compose up -d` |
 | Update to a new version | [UPDATING.md](UPDATING.md) |
 | Remove the container (keeps settings, keys and history) | `docker compose down` |
+| Back up all settings and keys into one encrypted file | Settings, *Export and import* ([CONFIGURATION.md](CONFIGURATION.md#backup-and-restore)). Keep `PROXY_VAULT_KEY` in another place |
 | Back up everything the proxy saved | `docker cp llm-proxy:/data ./backups/data-<date>` (plus a copy of `.env`) |
 | Delete everything, settings and history included (ONLY if the user asks) | `docker compose down -v` |
 
@@ -442,18 +445,19 @@ And:
 | Machine offline with `HTTP 401` / `403` | The server requires a key: set it as in Step 11 ("Machines that require a key"). |
 | Machine offline with `slow health check` | It answers, but slowly (busy reading a long prompt). It stays online for `health_misses` (3) slow answers in a row. If this is constant, raise `health_timeout` in `config/config.json` and restart. |
 | A model server on the Docker host is offline | Its URL must be `http://host.docker.internal:<port>`, and it must listen on all interfaces (Ollama: `OLLAMA_HOST=0.0.0.0`, then restart Ollama). |
-| Other devices can't reach the port | Host firewall. Windows (Administrator PowerShell, LAN and Tailscale only; adjust the first range to the user's LAN): `New-NetFirewallRule -DisplayName "LLM Proxy 8333" -Direction Inbound -Protocol TCP -LocalPort 8333 -Action Allow -Profile Any -RemoteAddress 192.168.1.0/24,100.64.0.0/10`. Linux with ufw: `sudo ufw allow from 192.168.1.0/24 to any port 8333 proto tcp`. macOS: allow incoming connections for Docker when asked. |
+| Other devices can't reach the port | `PROXY_BIND=0.0.0.0` missing in `.env` (then `docker compose up -d`), or the host firewall. Windows (Administrator PowerShell, LAN and Tailscale only; adjust the first range to the user's LAN): `New-NetFirewallRule -DisplayName "LLM Proxy 8333" -Direction Inbound -Protocol TCP -LocalPort 8333 -Action Allow -Profile Any -RemoteAddress 192.168.1.0/24,100.64.0.0/10`. Linux with ufw: `sudo ufw allow from 192.168.1.0/24 to any port 8333 proto tcp`. macOS: allow incoming connections for Docker when asked. |
 | Nothing answers on 8333 but the container is Up | Another program may own the port (8333 is also Bitcoin's default). Windows: `Get-NetTCPConnection -LocalPort 8333 -State Listen`; macOS/Linux: `lsof -iTCP:8333 -sTCP:LISTEN`. Change `PROXY_PORT` if needed. |
 | `503 no_machine_available` / `404 model_not_found` | No online machine has the requested or default model. Check the dashboard: are the machines online, and do the names in `default_chain` / `routes` / `categories` match exactly what they report? |
 | Changes in `config/config.json` have no effect | Expected: machines and routing in it only seed the first start. Use the dashboard. |
+| `range of CPUs is from 0.01 to 1.00` | Docker has one processor here. Set `PROXY_CPUS=1` in `.env`, then `docker compose up -d`. |
 | Container keeps restarting | `docker compose logs --tail 50 llm-proxy` and show the output to the user. `WARNING: could not read /config/config.json` means invalid JSON: redo the check in Step 8. |
 | Cloud features say "PROXY_VAULT_KEY is not set" or "too short" | Set a vault key of 16+ characters in `.env` (Step 5), then `docker compose up -d`. |
-| Dashboard shows "no admin key" | `PROXY_ADMIN_KEY` is empty in `.env`. Do Step 4, then `docker compose up -d`. |
+| Dashboard shows "no admin key" | An install from before 4.1 without a key. Do Step 4, then `docker compose up -d`. |
+| Signing in fails, or the admin key is lost | The key in `.env` counts. If `PROXY_ADMIN_KEY` is empty there: `docker exec llm-proxy cat /data/admin_key`. |
 
 ## Security note
 
-- Set an admin key (Step 4). Without it, anyone who can reach the port can change routing, approve keys and see who
-  uses the proxy.
+- Keep the admin key private. Whoever has it can change routing, approve keys and see who uses the proxy.
 - There is no TLS. Use a trusted network, a VPN, or a reverse proxy with TLS. Never expose the port to the internet.
 - `.env` holds the admin key and the vault key. Keep it private, and keep a copy of the vault key outside the Docker
   host.

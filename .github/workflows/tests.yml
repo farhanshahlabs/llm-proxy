@@ -1,0 +1,62 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.10"}
+          - {os: ubuntu-latest, python: "3.13"}
+          - {os: macos-latest, python: "3.12"}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install "cryptography==51.0.1"
+      - run: python -W ignore -m unittest discover -s tests
+        working-directory: app
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --wait
+      - run: docker exec llm-proxy python -W ignore -m unittest discover -s /app/tests
+      - name: A new install is not open
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{}' http://localhost:8333/api/check)
+          test "$code" = 401
+
+  update:
+    # The version before this one, set up and then updated: machines, keys, accounts, budgets and the history have to be there afterwards.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Find the version before
+        run: |
+          set_by=$(git log -1 --format=%H -- VERSION)
+          if git cat-file -e "$set_by^:VERSION" 2>/dev/null; then
+            mkdir "$RUNNER_TEMP/before" && git archive "$set_by^" | tar -x -C "$RUNNER_TEMP/before"
+            echo "BEFORE=$RUNNER_TEMP/before" >> "$GITHUB_ENV"
+          else
+            echo "::notice::There is no version before this one"
+          fi
+      - name: Update it
+        if: env.BEFORE != ''
+        run: python3 tools/update_test.py "$BEFORE"

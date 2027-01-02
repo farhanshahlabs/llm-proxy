@@ -5,14 +5,14 @@ builds a clean request (fresh headers, a body without anything that identifies t
 normalises usage. Anthropic's Messages API is different; anthropic_api.py translates both ways and this module sends
 the translated request and runs the reply back through it, so callers always see OpenAI-format chunks.
 
-Privacy rules (see improvements.md, "How a cloud request flows" step 6):
+Privacy rules:
 - Headers are built from scratch: Content-Type, Accept, the provider key, and for Anthropic its version header.
   Nothing the client sent (Authorization, X-Client, X-Forwarded-For, cookies, user agents) is ever copied.
 - The body is rebuilt from a list of fields each provider understands. "user", "metadata", "safety_identifier",
   "x_*" keys and anything unknown are dropped. No OpenRouter "HTTP-Referer"/"X-Title" either (they identify you).
 - HTTPS with the default certificate checks. Plain http only for 127.0.0.1/localhost (the test fakes).
 
-Errors are classified before anything reaches the client (improvements.md, "Errors decide what happens next"):
+Errors are classified before anything reaches the client:
   rate_limit (429)        -> cool down this account, try the next
   quota (402, 429 insufficient_quota, "credit balance is too low") -> mark the account empty, try the next
   auth (401/403)          -> disable the account, try the next
@@ -43,6 +43,7 @@ import time
 import urllib.parse
 
 import anthropic_api
+import watch
 
 PROVIDERS = {
     "openai": {"base_url": "https://api.openai.com/v1", "chat_path": "/chat/completions", "auth": "bearer",
@@ -70,9 +71,8 @@ _DEEPSEEK_FIELDS = {
     "presence_penalty", "frequency_penalty", "logprobs", "top_logprobs", "response_format", "tools", "tool_choice",
     "thinking",
 }
-_OPENROUTER_FIELDS = _OPENAI_FIELDS | {
-    "reasoning", "provider", "transforms", "models", "route", "usage", "top_k", "min_p", "top_a",
-    "repetition_penalty", "plugins",
+_OPENROUTER_FIELDS = _OPENAI_FIELDS | {   # not models, route, plugins: they could choose a dearer model than the budget knows
+    "reasoning", "provider", "usage", "top_k", "min_p", "top_a", "repetition_penalty",
 }
 _FIELDS = {"openai": _OPENAI_FIELDS, "deepseek": _DEEPSEEK_FIELDS, "openrouter": _OPENROUTER_FIELDS}
 # Per-message fields kept for OpenAI-style providers. Vendor fields such as thinking_blocks are dropped, and so is
@@ -84,6 +84,8 @@ class CloudError(Exception):
     """A provider call that failed. kind is one of KINDS; status the HTTP status (None for network errors);
     retry_after seconds to wait (None if the provider didn't say); mid_stream True when it happened after the
     first chunk was already handed to the caller (no failover possible then)."""
+
+    sent = False                     # True: the provider had the whole request, so it may charge for it although no answer came
 
     def __init__(self, kind, message, status=None, retry_after=None, mid_stream=False, provider=None):
         super().__init__(f"{provider or 'cloud'} {kind}" + (f" (HTTP {status})" if status else "") + f": {message}")
@@ -309,6 +311,8 @@ class CloudResponse:
         self.status = resp.status
         self.headers = {k: v for k, v in resp.getheaders()}
         self.usage = {}
+        self.tier = None             # the service tier that was really used, if the provider says it
+        self.complete = False        # the answer came to its end, so `usage` is what is charged
         self._conn, self._resp, self._stream = conn, resp, stream
         self._model = model_name
         self._buffer = []            # chunks read by call() before returning (streams)
@@ -328,11 +332,15 @@ class CloudResponse:
             while self._buffer:
                 yield self._buffer.pop(0)
             while not self._ended:
-                raw = next(self._iter, None)
+                try:
+                    raw = next(self._iter, None)
+                except (OSError, http.client.HTTPException, ValueError) as e:
+                    raise CloudError("network", f"{type(e).__name__}: {e}", mid_stream=True, provider=self.provider) from None
                 if raw is None:
                     break
                 ev = self._parse(raw)
                 if ev is _DONE:
+                    self.complete = True
                     break
                 if ev is None:
                     continue
@@ -360,6 +368,7 @@ class CloudResponse:
                 raise CloudError(_stream_error_kind(None, e.error_type, "", e.message), e.message,
                                  mid_stream=mid_stream, provider=self.provider)
             self.usage = dict(self._translator.usage)
+            self.complete = self.complete or name == "message_stop"
             return out
         if isinstance(obj, dict) and obj.get("error") and not obj.get("choices"):
             t, c, m = _error_details(json.dumps(obj).encode())
@@ -369,6 +378,9 @@ class CloudResponse:
                              mid_stream=mid_stream, provider=self.provider)
         if isinstance(obj, dict) and obj.get("usage"):
             self.usage = normalize_openai_usage(obj["usage"]) or {}
+            self.complete = self.complete or not obj.get("choices")      # the last one; some providers count along in every chunk
+        if isinstance(obj, dict) and isinstance(obj.get("service_tier"), str):
+            self.tier = obj["service_tier"]
         return [obj] if isinstance(obj, dict) else []
 
     # --- non-streaming
@@ -378,6 +390,8 @@ class CloudResponse:
             return self._json
         try:
             raw = self._resp.read()
+        except (OSError, http.client.HTTPException) as e:
+            raise CloudError("network", f"{type(e).__name__}: {e}", provider=self.provider) from None
         finally:
             self.close()
         try:
@@ -393,6 +407,8 @@ class CloudResponse:
                 t, c, m = _error_details(raw)
                 raise CloudError(classify(500, t, c, m), m, status=self.status, provider=self.provider)
             self.usage = normalize_openai_usage(data.get("usage")) or {}
+            self.tier = data.get("service_tier") if isinstance(data.get("service_tier"), str) else None
+        self.complete = True
         self._json = data
         return data
 
@@ -407,12 +423,12 @@ class CloudResponse:
 _DONE = object()
 
 
-def call(provider, api_key, provider_model_id, body, stream, base_url=None, timeout=600, model_name=None):
+def call(provider, api_key, provider_model_id, body, stream, base_url=None, timeout=600, model_name=None, opened=None):
     """Send an OpenAI chat request (already anonymised) to `provider` as `provider_model_id`.
 
     Returns a CloudResponse, or raises CloudError before anything was handed to the caller. `model_name` is the
     name to report in translated Anthropic replies (default: provider_model_id). The caller's `body` is never
-    mutated."""
+    mutated. opened(how): told how to cut the connection, as soon as there is one."""
     if provider not in PROVIDERS:
         raise CloudError("bad_request", f"unknown provider {provider!r}")
     cfg = PROVIDERS[provider]
@@ -428,12 +444,20 @@ def call(provider, api_key, provider_model_id, body, stream, base_url=None, time
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     scheme, host, port, prefix = _split_url(base_url or cfg["base_url"])
     conn = _connect(scheme, host, port, timeout)
+    conn.auto_open, sent = 0, False
     try:
+        conn.connect()
+        line = conn.sock
+        if opened:
+            opened(lambda: watch.cut(line))
         conn.request("POST", prefix + cfg["chat_path"], body=data, headers=_headers(provider, api_key, stream))
+        sent = True
         resp = conn.getresponse()
     except (OSError, http.client.HTTPException, socket.timeout) as e:
         conn.close()
-        raise CloudError("network", f"{type(e).__name__}: {e}", provider=provider)
+        problem = CloudError("network", f"{type(e).__name__}: {e}", provider=provider)
+        problem.sent = sent
+        raise problem from None
     if resp.status >= 300:
         try:
             raw = resp.read()
@@ -455,7 +479,7 @@ def call(provider, api_key, provider_model_id, body, stream, base_url=None, time
                 raw = next(out._iter, None)
                 ev = _DONE if raw is None else out._parse(raw)
                 if ev is _DONE:
-                    out._ended = True
+                    out._ended, out.complete = True, raw is not None
                     break
                 if ev is None:
                     continue
@@ -468,7 +492,9 @@ def call(provider, api_key, provider_model_id, body, stream, base_url=None, time
             raise
         except (OSError, http.client.HTTPException, socket.timeout) as e:
             out.close()
-            raise CloudError("network", f"{type(e).__name__}: {e}", provider=provider)
+            problem = CloudError("network", f"{type(e).__name__}: {e}", provider=provider)
+            problem.sent = True
+            raise problem from None
     return out
 
 

@@ -85,6 +85,7 @@ class Session:
             except (KeyError, TypeError):
                 continue
         self._counters.update((data or {}).get("c", {}))
+        self._blocks = list((data or {}).get("b") or [])   # fingerprints of thinking blocks received (outgoing.py)
 
     # ----- issuing -----
 
@@ -268,6 +269,20 @@ class Session:
             low = text.lower()
             return any(":" in p and p.lower() == low for p in self._by_placeholder)
 
+    # ----- thinking blocks -----
+
+    def note_blocks(self, fingerprints):
+        """Remember thinking blocks that came from a provider in this conversation: only those may go back."""
+        with self._lock:
+            new = [f for f in fingerprints if f not in self._blocks]
+            if new:
+                self._blocks = (self._blocks + new)[-2000:]
+                self._vault._save(self)
+
+    def knows_block(self, fingerprint):
+        with self._lock:
+            return fingerprint in self._blocks
+
     def _export(self):
         with self._lock:
             items = []
@@ -279,7 +294,7 @@ class Session:
                 n = numbers.get((_kind_label(kind), real.casefold())) if form != "standin" else None
                 items.append({"p": p, "r": real, "k": kind, "f": form, "n": n})
             self._dirty = False
-            return {"m": items, "c": dict(self._counters)}
+            return {"m": items, "c": dict(self._counters), "b": list(self._blocks)}
 
 
 class Vault:
@@ -308,6 +323,7 @@ class Vault:
                 pass
             self._db.execute("CREATE TABLE IF NOT EXISTS vault (conv TEXT PRIMARY KEY, last_used REAL NOT NULL, "
                              "key_id TEXT, sealed TEXT NOT NULL)")
+            self._db.execute("PRAGMA secure_delete=ON")
             self.prune()
 
     @staticmethod

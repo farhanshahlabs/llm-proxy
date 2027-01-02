@@ -18,9 +18,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import restore  # noqa: E402
-import sanitize  # noqa: E402
-import vault  # noqa: E402
+from privacykit import restore  # noqa: E402
+from privacykit import sanitize  # noqa: E402
+from privacykit import vault  # noqa: E402
 
 _rng = random.Random(2026)
 

@@ -1,4 +1,4 @@
-"""PDF attachments for vision models (IDEAS 7).
+"""PDF attachments for vision models.
 
 OpenAI-style clients attach a PDF as a content part {"type": "file", "file": {"file_data": "data:application/pdf;
 base64,...", "filename": ...}} (or "input_file"). Local model servers don't read PDFs, so the proxy turns each one

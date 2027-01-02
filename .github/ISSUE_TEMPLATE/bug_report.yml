@@ -1,0 +1,24 @@
+name: Something doesn't work
+description: Report a problem with the proxy
+body:
+  - type: markdown
+    attributes:
+      value: "Please remove keys, names and addresses from anything you paste. For a security problem, use *Report a vulnerability* on the Security tab instead."
+  - type: input
+    id: version
+    attributes: {label: Version, description: Shown on the dashboard, placeholder: "4.11.1"}
+    validations: {required: true}
+  - type: dropdown
+    id: install
+    attributes: {label: How it runs, options: [Docker, install.sh on macOS, install.sh on Linux, other]}
+    validations: {required: true}
+  - type: input
+    id: servers
+    attributes: {label: Model servers, placeholder: "Ollama 0.x on Linux, LM Studio on a Mac"}
+  - type: textarea
+    id: what
+    attributes: {label: What happened, description: "What you did, what you expected and what you got"}
+    validations: {required: true}
+  - type: textarea
+    id: log
+    attributes: {label: Log, description: "Docker: docker logs llm-proxy", render: text}

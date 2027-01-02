@@ -16,6 +16,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 FAKE = os.path.join(HERE, "fake_machine.py")
 PY = sys.executable
+# The one place for it: every proxy that a test starts, or loads, has this from here. Otherwise a Mac shows its owner what the tests make up.
+os.environ["LLM_PROXY_MACOS_ALERTS"] = "0"
 
 Q8, Q4 = "mlx-community/Qwen3.8-27B-8bit", "mlx-community/Qwen3.8-27B-4bit"
 
@@ -30,6 +32,7 @@ class ProxyCase(unittest.TestCase):
     # m5 has the 8-bit (loaded) and the 4-bit; m1 has only the 4-bit (loaded)
     machines = {"m5": {"models": [Q8, Q4], "loaded": Q8}, "m1": {"models": [Q4], "loaded": Q4}}
     config = {"routes": {Q4: ["m5", "m1"]}, "default_chain": [Q8, Q4]}
+    program = os.path.join(ROOT, "proxy.py")
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -43,8 +46,9 @@ class ProxyCase(unittest.TestCase):
         self.port = free_port()
         self.env = dict(os.environ, LLM_PROXY_CONFIG=cfg_path, LLM_PROXY_DATA_DIR=os.path.join(self.tmp.name, "data"),
                         LLM_PROXY_LISTEN_PORT=str(self.port), LLM_PROXY_LISTEN_HOST="127.0.0.1",
-                        LLM_PROXY_HEALTH_INTERVAL="0.5", LLM_PROXY_CONNECT_TIMEOUT="1", **self.extra_env)
-        self.proxy = subprocess.Popen([PY, os.path.join(ROOT, "proxy.py")], env=self.env,
+                        LLM_PROXY_HEALTH_INTERVAL="0.5", LLM_PROXY_CONNECT_TIMEOUT="1",
+                        **dict({"LLM_PROXY_OPEN_ADMIN": "1", "LLM_PROXY_STATS_SECONDS": "0"}, **self.extra_env))
+        self.proxy = subprocess.Popen([PY, self.program], env=self.env,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.wait_for(lambda: self.ok_get("/health"), msg="proxy up")
         self.wait_for(lambda: all(m["online"] for m in self.state()["machines"]), msg="machines seen")
@@ -264,6 +268,7 @@ class TestAdmin(ProxyCase):
         self.req("POST", "/api/machines/enable", {"id": "m1", "enabled": False})
         status, _, data, _ = self.chat("fourbit")
         self.assertEqual(status, 404, data)
+        self.assertIn("may not make them switch", json.dumps(data))
         self.assertEqual(self.hits("m5"), 0)
         self.assertEqual(self.chat(Q4)[1], f"m5:{Q4}")  # asking for the model by name may still switch
 
@@ -430,8 +435,8 @@ class TestTagsLimitsAndQueue(SchedCase):
         return self._req(self.ports[name], "GET", "/_hits")[1]["seen"]
 
     def test_tags_from_header_api_key_or_user_field_and_real_ip_from_forwarded_for(self):
-        self.chat(Q8, headers={"Authorization": "Bearer MacM5Pi"})
-        self.chat(Q8, headers={"Authorization": "Bearer MacM5Pi", "X-Client": "OpenWebUI"})
+        self.chat(Q8, headers={"Authorization": "Bearer LaptopAgent"})
+        self.chat(Q8, headers={"Authorization": "Bearer LaptopAgent", "X-Client": "OpenWebUI"})
         self.chat(Q8, user="nightly-cron")
         self.chat(Q8, headers={"Authorization": "Bearer sk-abcdefghijklmnopqrstuvwxyz123456"})
         self.chat(Q8, headers={"Authorization": "Bearer none", "X-Forwarded-For": "192.168.1.50, 172.17.0.1"})
@@ -439,10 +444,23 @@ class TestTagsLimitsAndQueue(SchedCase):
         st = self.stats(group="tag")
         tags = {r["name"]: r["requests"] for r in st["by_tag"]}
         # no tag at all: named by the caller's IP instead of "untagged"
-        self.assertEqual(tags, {"MacM5Pi": 1, "OpenWebUI": 1, "nightly-cron": 1, "key-3456": 1, "192.168.1.50": 1})
+        self.assertEqual(tags, {"LaptopAgent": 1, "OpenWebUI": 1, "nightly-cron": 1, "key-3456": 1, "192.168.1.50": 1})
         self.assertIn("192.168.1.50", [r["name"] for r in st["by_client"]])
-        self.assertIn("MacM5Pi", st["series"]["groups"])
-        self.assertEqual(self.seen("m5")[0]["client"], "MacM5Pi")  # passed on to the machine
+        self.assertIn("LaptopAgent", st["series"]["groups"])
+        self.assertEqual(self.seen("m5")[0]["client"], "LaptopAgent")  # passed on to the machine
+
+    def test_a_key_that_looks_like_a_secret_is_never_a_name(self):
+        """Put together here, so that no scanner for keys finds them in this file."""
+        small, big, uid = "0f8e" * 8, "K7Q2" * 5, "-".join(("0f8e1d2c", "3b4a", "4c5d", "8e9f", "0a1b2c3d4e5f"))
+        names = ["home-assistant-living-room-2", "StudioMac2026", "MacBookPro16M3Max", "kitchen.tablet_2", "nightly-backup-2026-12-31", "livingroomtablet2024"]
+        for k in (small, big, uid, *names):
+            self.chat(Q8, headers={"Authorization": "Bearer " + k})
+        self.wait_for(lambda: self.stats()["kpis"]["requests"] == 3 + len(names), msg="logged")
+        tags = {r["name"] for r in self.stats(group="tag")["by_tag"]}
+        self.assertEqual(tags, {"key-" + k[-4:] for k in (small, big, uid)} | set(names))
+        everything = json.dumps([self.state(), self.stats(group="tag")])
+        for k in (small, big, uid):
+            self.assertNotIn(k, everything)
 
     def test_tag_limits(self):
         self.req("POST", "/api/tags", {"tag": "cron", "max_in_flight": 1, "max_per_hour": 3})
@@ -515,7 +533,7 @@ class TestConfigCategoriesLater(ProxyCase):
         cfg.update(cfg_update)
         with open(path, "w") as f:
             json.dump(cfg, f)
-        self.proxy = subprocess.Popen([PY, os.path.join(ROOT, "proxy.py")], env=self.env,
+        self.proxy = subprocess.Popen([PY, self.program], env=self.env,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.wait_for(lambda: self.ok_get("/health"), msg="proxy up again")
 
@@ -631,7 +649,7 @@ class TestBackgroundAging(unittest.TestCase):
 
 class TestWeightsQueueInfoAndThinking(SchedCase):
     def test_weight_suffix_is_stripped_from_the_tag_and_untagged_callers_count_half(self):
-        _, _, _, h = self.chat(Q8, headers={"Authorization": "Bearer MacM5Pro-2x"})
+        _, _, _, h = self.chat(Q8, headers={"Authorization": "Bearer StudioMac-2x"})
         self.assertEqual(h["X-LocalLLM-Weight"], "2")
         _, _, _, h = self.chat(Q8, headers={"X-Client": "Pi-0.5x"})
         self.assertEqual(h["X-LocalLLM-Weight"], "0.5")
@@ -642,8 +660,8 @@ class TestWeightsQueueInfoAndThinking(SchedCase):
         self.assertEqual(h["X-LocalLLM-Weight"], "3")
         self.wait_for(lambda: self.stats()["kpis"]["requests"] == 4, msg="logged")
         tags = {r["name"] for r in self.stats(group="tag")["by_tag"]}
-        self.assertEqual(tags, {"MacM5Pro", "Pi", "127.0.0.1", "WinPC"})
-        self.assertEqual(self.seen_clients(), ["MacM5Pro", "Pi", "127.0.0.1", "WinPC"])
+        self.assertEqual(tags, {"StudioMac", "Pi", "127.0.0.1", "WinPC"})
+        self.assertEqual(self.seen_clients(), ["StudioMac", "Pi", "127.0.0.1", "WinPC"])
 
     def seen_clients(self):
         return [x["client"] for x in self._req(self.ports["m5"], "GET", "/_hits")[1]["seen"]]
@@ -781,14 +799,14 @@ class TestAdminKeyApprovalsAndOverrides(SchedCase):
         self.assertEqual(self.req("POST", "/api/tags", {"tag": "z"}, headers={"Cookie": "llmproxy_admin=forged"})[0], 401)
 
     def test_unapproved_keys_are_low_priority_until_the_admin_approves_them(self):
-        self.assertEqual(self.weight({"Authorization": "Bearer MacM5Pro-2x"}), "0.5")
+        self.assertEqual(self.weight({"Authorization": "Bearer StudioMac-2x"}), "0.5")
         pending = self.state()["keys"]["pending"]
-        self.assertEqual([(p["name"], p["kind"], p["asks_weight"]) for p in pending], [("MacM5Pro", "key", 2.0)])
-        self.assertNotIn("MacM5Pro-2x", json.dumps(self.state()))  # the key itself is never shown
+        self.assertEqual([(p["name"], p["kind"], p["asks_weight"]) for p in pending], [("StudioMac", "key", 2.0)])
+        self.assertNotIn("StudioMac-2x", json.dumps(self.state()))  # the key itself is never shown
         self.assertEqual(self.req("POST", "/api/keys/approve", {"id": pending[0]["id"]}, headers=self.ADMIN)[0], 200)
-        self.assertEqual(self.weight({"Authorization": "Bearer MacM5Pro-2x"}), "2")
-        self.assertEqual(self.weight({"Authorization": "Bearer MacM5Pro-9x"}), "0.5")  # a new key: not approved
-        self.assertEqual(self.weight({"X-Client": "MacM5Pro"}), "0.5")  # the name alone isn't the key
+        self.assertEqual(self.weight({"Authorization": "Bearer StudioMac-2x"}), "2")
+        self.assertEqual(self.weight({"Authorization": "Bearer StudioMac-9x"}), "0.5")  # a new key: not approved
+        self.assertEqual(self.weight({"X-Client": "StudioMac"}), "0.5")  # the name alone isn't the key
         # header-only clients can be approved by name
         self.weight({"X-Client": "sandbox-agent"})
         p = next(p for p in self.state()["keys"]["pending"] if p["name"] == "sandbox-agent")
@@ -797,9 +815,9 @@ class TestAdminKeyApprovalsAndOverrides(SchedCase):
         _, _, _, h = self.chat(Q8, headers={"X-Client": "sandbox-agent"})
         self.assertEqual(h["X-LocalLLM-Weight"], "1")
         # revoke -> low again
-        a = next(a for a in self.state()["keys"]["approved"] if a["name"] == "MacM5Pro")
+        a = next(a for a in self.state()["keys"]["approved"] if a["name"] == "StudioMac")
         self.req("DELETE", "/api/keys", {"id": a["id"]}, headers=self.ADMIN)
-        self.assertEqual(self.weight({"Authorization": "Bearer MacM5Pro-2x"}), "0.5")
+        self.assertEqual(self.weight({"Authorization": "Bearer StudioMac-2x"}), "0.5")
 
     def test_created_keys_are_approved_and_shown_by_name(self):
         r = self.req("POST", "/api/keys/create", {"name": "WinPC", "weight": 3}, headers=self.ADMIN)[1]

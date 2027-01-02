@@ -7,13 +7,16 @@ Standard library only. Sending never blocks or breaks routing.
 """
 
 import json
+import os
 import subprocess
 import sys
 import threading
 import time
 import urllib.request
 
-DEFAULTS = {"macos": sys.platform == "darwin", "webhook": "", "webhook_kind": "ntfy", "queue_backlog": 5,
+# LLM_PROXY_MACOS_ALERTS=0: never on this Mac's screen, whatever the settings say. For tests and trials: what they make up isn't news for its owner.
+MACOS = sys.platform == "darwin" and os.environ.get("LLM_PROXY_MACOS_ALERTS", "1").strip().lower() not in ("0", "false", "no", "off")
+DEFAULTS = {"macos": MACOS, "webhook": "", "webhook_kind": "ntfy", "queue_backlog": 5,
             "queue_wait_minutes": 5, "error_rate_pct": 30, "repeat_minutes": 30, "machine_offline": True}
 
 
@@ -46,7 +49,7 @@ class Alerts:
 
     def _send(self, cfg, title, text):
         errors = []
-        if cfg.get("macos") and sys.platform == "darwin":
+        if cfg.get("macos") and MACOS:
             script = f'display notification {json.dumps(text)} with title {json.dumps(title)}'
             try:
                 subprocess.run(["osascript", "-e", script], timeout=10, capture_output=True)

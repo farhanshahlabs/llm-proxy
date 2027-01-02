@@ -42,10 +42,20 @@ def available(key=None):
 class Box:
     """seal(bytes) -> bytes and open(bytes) -> bytes with one derived key. Raises ValueError on tampering."""
 
-    def __init__(self, data_dir, key=None):
+    def __init__(self, data_dir, key=None, salt=None):
+        """salt: that of another installation, to open what was sealed there (backup.py); data_dir isn't used then."""
         problem = why_unavailable(key)
         if problem:
             raise RuntimeError(problem)
+        self.salt = salt or self._own_salt(data_dir)
+        raw = (env_key() if key is None else key).encode()
+        derived = hashlib.scrypt(raw, salt=self.salt, n=2 ** 14, r=8, p=1, dklen=32)
+        self._aes = AESGCM(derived)
+        # A short, non-secret id of the key, so a changed key is noticed instead of failing on every read.
+        self.key_id = hashlib.sha256(b"id" + derived).hexdigest()[:12]
+
+    @staticmethod
+    def _own_salt(data_dir):
         salt_path = os.path.join(data_dir, "vault.salt")
         os.makedirs(data_dir, exist_ok=True)
         try:
@@ -56,11 +66,7 @@ class Box:
             fd = os.open(salt_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "wb") as f:
                 f.write(salt)
-        raw = (env_key() if key is None else key).encode()
-        derived = hashlib.scrypt(raw, salt=salt, n=2 ** 14, r=8, p=1, dklen=32)
-        self._aes = AESGCM(derived)
-        # A short, non-secret id of the key, so a changed key is noticed instead of failing on every read.
-        self.key_id = hashlib.sha256(b"id" + derived).hexdigest()[:12]
+        return salt
 
     def seal(self, plaintext, aad=b""):
         nonce = os.urandom(12)

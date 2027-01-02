@@ -31,7 +31,7 @@ CFG="$DIR/config/config.json"
 mkdir -p "$DIR/config"
 # Old (pre-3.0) direct installs kept config.json next to proxy.py: move it into config/.
 if [ ! -f "$CFG" ] && [ -f "$DIR/config.json" ]; then mv "$DIR/config.json" "$CFG"; say "Moved config.json to config/config.json"; fi
-[ -f "$CFG" ] || { cp "$DIR/config/config.example.json" "$CFG"; say "Created config/config.json from the example: edit the machine URLs, or add machines on the dashboard."; }
+[ -f "$CFG" ] || { printf '{\n  "listen_port": 8000\n}\n' > "$CFG"; say "Created config/config.json. Add your machines on the dashboard (or see config/config.example.json)."; }
 if [ -n "$PORT" ]; then
   "$PY" - "$CFG" "$PORT" <<'EOF'
 import json, sys
@@ -43,12 +43,12 @@ PORT="$("$PY" -c "import json;print(json.load(open('$CFG')).get('listen_port', 8
 
 if ! "$PY" -c 'import cryptography' 2>/dev/null; then
   say "Note: cloud models stay off until you install the cryptography package for $PY:
-   $PY -m pip install --user cryptography      and set PROXY_VAULT_KEY + an admin key (see README, Cloud models)"
+   $PY -m pip install --user cryptography      and set PROXY_VAULT_KEY + an admin key (see docs/CLOUD.md)"
 fi
 command -v pdftoppm >/dev/null || say "Note: PDF attachments need poppler (macOS: brew install poppler; Debian/Ubuntu: apt install poppler-utils)"
 
-say "Running the tests (fake machines, about 2 minutes)"
-( cd "$DIR/app" && "$PY" -W ignore -m unittest discover -s tests 2>&1 | tail -3 ) | tee /dev/stderr | grep -q "^OK" \
+say "Running the tests (fake machines, 10 to 20 minutes)"
+( cd "$DIR/app" && LLMPROXY_TEST_BROWSER=none "$PY" -W ignore -m unittest discover -s tests 2>&1 | tail -3 ) | tee /dev/stderr | grep -q "^OK" \
   || die "Tests failed: not installing. Details: cd \"$DIR/app\" && $PY -m unittest discover -s tests -v"
 
 case "$(uname -s)" in
@@ -106,8 +106,12 @@ say "Waiting for the proxy"
 for _ in $(seq 1 30); do
   if curl -s -o /dev/null "localhost:$PORT/api/state"; then
     HOST="$(hostname -s 2>/dev/null || hostname)"
+    case "$(uname -s)" in Darwin) DATA="$HOME/Library/Application Support/LocalLLMProxy" ;; *) DATA="${XDG_DATA_HOME:-$HOME/.local/share}/localllmproxy" ;; esac
+    KEYNOTE="the admin_key in config/config.json"
+    if [ -f "$DATA/admin_key" ] && ! "$PY" -c "import json,sys;sys.exit(not json.load(open('$CFG')).get('admin_key'))"; then KEYNOTE="cat \"$DATA/admin_key\""; fi
     say "LocalLLMProxy is running
    Dashboard:  http://localhost:$PORT/dashboard
+   Admin key:  $KEYNOTE   (to sign in on the dashboard)
    Chat:       http://localhost:$PORT/
    API:        http://$HOST.local:$PORT/v1   (point your apps here; leave out \"model\" to use the default chain)
    Stop:       $STOP"

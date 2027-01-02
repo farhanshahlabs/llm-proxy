@@ -33,6 +33,9 @@ run_selftest(sanitize_module, settings=None, gatekeeper=None) -> report:
 Without a model it runs in well under 2 seconds. With a gatekeeper it takes as long as the model needs (its cache is
 bypassed by nothing: a second run is answered from the cache).
 
+The report also has "set", from run_set(): the lasting test set (privacy_cases.json), the cases that every version is
+tested with. It says per kind what the patterns alone miss, and what is still missed with the model, each with examples.
+
 The samples are fake, so the report may show their values (the Settings page shows what was missed).
 """
 import base64
@@ -156,7 +159,7 @@ def _related(a, b):
 
 def evaluate(entry, body, result, sanitize_module, settings=None):
     """Score one scan result (scan_request's, or merged with the gatekeeper's) against the sample's manifest."""
-    import vault
+    from . import vault
 
     findings = result.get("findings") or []
     session = vault.Vault(None).session("selftest:" + entry["id"])
@@ -231,7 +234,7 @@ def summarise(results):
 
 def run_selftest(sanitize_module, settings=None, gatekeeper=None, samples_dir=None):
     """Run every sample through sanitize (and the gatekeeper model, when given); see the module docstring."""
-    import gatekeeper as gk_mod
+    from . import gatekeeper as gk_mod
 
     t0 = time.monotonic()
     samples, code_results, gk_results, ok = [], [], [], True
@@ -256,8 +259,104 @@ def run_selftest(sanitize_module, settings=None, gatekeeper=None, samples_dir=No
             ok = False
             rec["error"] = "%s: %s" % (type(e).__name__, e)
         samples.append(rec)
-    return {"ok": ok, "ms": int((time.monotonic() - t0) * 1000), "samples": samples,
+    try:
+        lasting = run_set(sanitize_module, settings, gatekeeper)
+    except Exception as e:   # noqa: BLE001
+        ok, lasting = False, {"error": "%s: %s" % (type(e).__name__, e)}
+    return {"ok": ok, "ms": int((time.monotonic() - t0) * 1000), "samples": samples, "set": lasting,
             "code": summarise(code_results), "gatekeeper": summarise(gk_results) if gatekeeper is not None else None}
+
+
+CASES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "privacy_cases.json")
+# What the notes of the test set stand for, in plain words.
+SET_KINDS = {"common": "Common secrets and fields", "among-words": "Passwords among other words", "thinking": "Hidden in thinking blocks", "unread-fields": "Hidden in fields nobody reads",
+             "names": "Names in sentences", "languages": "Passwords and codes in many languages", "personal": "Personal numbers, phones, places, dates of birth",
+             "split": "Split over messages, short answers", "endings": "Names with endings or inside words", "disguised": "Keys that look like ids, spelled out, packed"}
+_WITH_MODEL_HARMLESS = 20          # harmless texts that are shown to the model too: each costs a question
+
+
+def _leaves(case, sanitize_module, settings, gatekeeper):
+    """What would arrive at a provider, as one text; None when the request stays local."""
+    from . import outgoing
+    from . import vault
+
+    body = dict({"messages": case.get("messages") or [{"role": "user", "content": case["text"]}]}, **case.get("extra") or {})
+    try:
+        body, _held = outgoing.build(body)
+    except outgoing.Unknown:
+        return None
+    result = sanitize_module.scan_request(body, settings)
+    findings = list(result["findings"])
+    if gatekeeper is not None and result["verdict"] != "keep_local" and result["texts"]:
+        said = gatekeeper.review(result["texts"])
+        if said["errors"] or said["verdict"] == "keep_local":
+            return None
+        findings += said["findings"]
+    if result["verdict"] == "keep_local":
+        return None
+    session = vault.Vault(None).session("set:" + case["id"])
+    out, _rep = sanitize_module.anonymise_request(body, session, findings, settings)
+    if sanitize_module.final_check(out, settings, session) or sanitize_module.leftovers(out, findings):
+        return None
+    return json.dumps(out, ensure_ascii=False)
+
+
+def _has(text, arrived):
+    return json.dumps(text, ensure_ascii=False)[1:-1] in arrived
+
+
+def _shown(case):
+    if "text" in case:
+        return case["text"]
+    parts = []
+    for m in case["messages"]:
+        c = m.get("content")
+        parts += [c] if isinstance(c, str) else [p.get("text") or "" for p in c or [] if isinstance(p, dict)]
+        parts += [t["function"]["arguments"] for t in m.get("tool_calls") or []]
+    return " / ".join(p for p in parts if p)
+
+
+def run_set(sanitize_module, settings=None, gatekeeper=None, path=CASES):
+    """The lasting test set: {"total", "missed", "missed_with_model" (None without a model), "gaps", "kinds": [{"name", "total",
+    "missed", "missed_with_model", "examples": [{"text", "secret", "with_model", "gap"}]}], "harmless": {"total", "changed", "examples",
+    "with_model": {"total", "changed"} or None}}. Cases with pictures need the whole proxy and aren't in here."""
+    with open(path, encoding="utf-8") as fh:
+        data = json.load(fh)
+    leaks = [c for c in data["leaks"] if not c.get("picture")]
+    harmless = [c for c in data["harmless"] if not c.get("picture")]
+
+    def leaked(case, gk):
+        arrived = _leaves(case, sanitize_module, settings, gk)
+        return [h for h in case["hide"] if arrived is not None and _has(h, arrived)]
+
+    def changed(case, gk):
+        arrived = _leaves(case, sanitize_module, settings, gk)
+        wanted = case.get("arrives") or [_shown(case)] if "text" in case or "arrives" in case else [m["content"] for m in case["messages"] if isinstance(m["content"], str)]
+        return arrived is None or not all(_has(t, arrived) for t in wanted)
+
+    missed = [(c, leaked(c, None)) for c in leaks]
+    missed = {c["id"]: hits for c, hits in missed if hits}
+    still, model_changed = None, None
+    if gatekeeper is not None:
+        import concurrent.futures
+
+        with concurrent.futures.ThreadPoolExecutor(3) as pool:                  # only what the patterns miss: each costs a question
+            asked = [c for c in leaks if c["id"] in missed]
+            still = {c["id"]: hits for c, hits in zip(asked, pool.map(lambda c: leaked(c, gatekeeper), asked)) if hits}
+            few = [c for c in harmless if not c.get("model_says")][:_WITH_MODEL_HARMLESS]
+            model_changed = {"total": len(few), "changed": sum(pool.map(lambda c: changed(c, gatekeeper), few))}
+    kinds = []
+    for note, name in SET_KINDS.items():
+        mine = [c for c in leaks if c["note"] == note]
+        if mine:
+            kinds.append({"name": name, "total": len(mine), "missed": sum(c["id"] in missed for c in mine),
+                          "missed_with_model": None if still is None else sum(c["id"] in still for c in mine),
+                          "examples": [{"text": _shown(c)[:300], "secret": ", ".join(missed[c["id"]])[:120], "with_model": still is not None and c["id"] in still,
+                                        "gap": c.get("gap")} for c in mine if c["id"] in missed]})
+    wrong = [c for c in harmless if changed(c, None)]
+    return {"total": len(leaks), "missed": len(missed), "missed_with_model": None if still is None else len(still),
+            "gaps": sum(1 for part in ("leaks", "harmless", "other") for c in data[part] if c.get("gap")), "kinds": kinds,
+            "harmless": {"total": len(harmless), "changed": len(wrong), "examples": [_shown(c)[:200] for c in wrong][:10], "with_model": model_changed}}
 
 
 def format_report(report):
@@ -288,11 +387,17 @@ def format_report(report):
                 lines.append("  false positive %r (%s, %s)" % (f["text"], f["kind"], f["source"]))
         if smp.get("error"):
             lines.append("[%s] ERROR %s" % (smp["id"], smp["error"]))
+    s = report.get("set") or {}
+    if s.get("kinds"):
+        lines.append("test set: %d cases, patterns alone miss %d%s, %d known gaps" % (
+            s["total"], s["missed"], "" if s["missed_with_model"] is None else ", with the model %d" % s["missed_with_model"], s["gaps"]))
+        for k in s["kinds"]:
+            lines.append("  %s: %d of %d missed%s" % (k["name"], k["missed"], k["total"], "" if k["missed_with_model"] is None else ", with the model %d" % k["missed_with_model"]))
     lines.append("%d ms" % report["ms"])
     return "\n".join(lines)
 
 
 if __name__ == "__main__":
-    import sanitize
+    from . import sanitize
 
     print(format_report(run_selftest(sanitize)))

@@ -43,6 +43,8 @@ import time
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
+import keep
+
 try:
     from zoneinfo import ZoneInfo
 except ImportError:  # pragma: no cover - Python < 3.9
@@ -168,6 +170,52 @@ def max_cost_usd(price, est_prompt_tokens, max_tokens):
     return (est_prompt_tokens * p_in + max_tokens * p_out) / 1e6
 
 
+# ---------------------------------------------------------------- what no provider told us
+
+PRIORITY = 2.5               # what `service_tier: priority` costs at most, times the usual price
+HIDDEN_TPS = 150             # tokens per second a model may have written while nothing of it could be seen (thinking)
+IMAGE_TOKENS = 1600
+
+
+def tokens_about(obj):
+    """Tokens of a request or an answer, rather too many than too few: everything in it that is written, the names of fields too.
+    Plain text is about 4 characters a token, code 3; other alphabets up to one token a character."""
+    if isinstance(obj, str):
+        if obj.startswith("data:"):
+            return 0
+        plain = len(obj.encode("ascii", "ignore"))
+        return plain / 3.5 + (len(obj) - plain) * 0.8
+    if isinstance(obj, dict):
+        if obj.get("type") in ("image_url", "input_image"):
+            return IMAGE_TOKENS
+        return sum(tokens_about(str(k)) + tokens_about(v) for k, v in obj.items())
+    if isinstance(obj, list):
+        return sum(map(tokens_about, obj)) + 3 * len(obj)
+    return 0 if obj is None else 1
+
+
+def scaled(price, factor):
+    """A price list entry, every price of it times factor."""
+    if factor == 1 or not isinstance(price, dict):
+        return price
+    return {k: scaled(v, factor) if isinstance(v, dict) else v * factor if k != "tokens" and _num(v) is not None else v for k, v in price.items()}
+
+
+def tier_factor(tier):
+    """What a service tier costs, times the usual price. Cheaper ones (flex) count at the usual price."""
+    return PRIORITY if tier == "priority" else 1
+
+
+def at_least(usage, asked, most, seen=0, thought=0, hidden_s=0):
+    """The usage to book for an answer that didn't come to its end, so the provider never said what it was. asked: tokens of the request;
+    most: what it could write; seen: tokens of the answer that came; thought: tokens of its thinking that were shown, often only a
+    summary; hidden_s: seconds before the answer itself began."""
+    usage = dict(usage or {})
+    usage["prompt_tokens"] = _int(usage, "prompt_tokens") or int(asked)
+    usage["completion_tokens"] = max(_int(usage, "completion_tokens"), min(int(most), int(seen + max(thought, hidden_s * HIDDEN_TPS))))
+    return usage
+
+
 # ---------------------------------------------------------------- periods
 
 def resolve_tz(name=None):
@@ -240,12 +288,13 @@ class Budgets:
     """Limits, reservations and recorded spend. Thread-safe; several instances (or processes) may share one
     database, because every check-and-reserve runs inside one SQLite write transaction (BEGIN IMMEDIATE)."""
 
-    def __init__(self, db_path, data_dir, tz=None, alert=None, reservation_ttl=RESERVATION_TTL, clock=time.time):
+    def __init__(self, db_path, data_dir, tz=None, alert=None, reservation_ttl=RESERVATION_TTL, clock=time.time, changed=lambda: None):
         self.db_path = db_path
         self.data_dir = data_dir
         self.tz = resolve_tz(tz) if not hasattr(tz, "utcoffset") else tz
         self.tz_name = str(getattr(self.tz, "key", None) or self.tz)   # shown, so a wrong/fallback zone is noticed
         self.alert = alert                      # alert(key, title, text) or None
+        self.changed = changed                  # called when a limit was added or removed
         self.ttl = float(reservation_ttl)
         self.clock = clock
         self._lock = threading.RLock()
@@ -284,11 +333,8 @@ class Budgets:
                 c.close()
 
     def _load_limits(self):
-        try:
-            with open(self._limits_path, encoding="utf-8") as f:
-                raw = json.load(f).get("limits") or []
-        except FileNotFoundError:
-            return []
+        data, self.problem = keep.read(self._limits_path)
+        raw = (data or {}).get("limits") or []
         out = []
         for lim in raw:
             try:
@@ -298,10 +344,8 @@ class Budgets:
         return out
 
     def _save_limits(self):
-        tmp = self._limits_path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"limits": self._limits}, f, indent=2)
-        os.replace(tmp, self._limits_path)
+        keep.write(self._limits_path, {"limits": self._limits})
+        self.changed()
 
     # ---- limits
     def add_limit(self, scope="all", unit="usd", period="month", limit=None, id=None):  # noqa: A002 - spec name
@@ -313,6 +357,10 @@ class Budgets:
             self._limits.append(lim)
             self._save_limits()
         return dict(lim)
+
+    def limits(self):
+        with self._lock:
+            return [dict(x) for x in self._limits]
 
     def set_limits(self, limits):
         """Replace all limits at once (the Settings page). Raises ValueError and changes nothing on a bad one."""

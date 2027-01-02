@@ -27,6 +27,8 @@ Every request is recorded in fake.requests: {"method", "path", "headers" (lower-
 import argparse
 import email.utils
 import json
+import select
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -167,16 +169,28 @@ class _Handler(BaseHTTPRequestHandler):
                      "completion_tokens_details": {"reasoning_tokens": 4 if "THINK" in text else 0}}
         if flavour == "openrouter":
             usage["cost"] = 0.00123
+        if self.fake.usage:
+            usage = self.fake.usage
+        tier = {"service_tier": self.fake.tier} if self.fake.tier else {}
         cid, created = "chatcmpl-fake", int(time.time())
+        if "SILENT" in text:         # works on it without a word, and notices when the caller hangs up
+            end = time.time() + 10
+            while time.time() < end:
+                if select.select([self.connection], [], [], 0.05)[0] and not self.connection.recv(1, socket.MSG_PEEK):
+                    self.fake.cut_at = time.time()
+                    self.close_connection = True
+                    return None
         reply = f"Hello from {model}"
         if "ECHO" in text:  # repeat what it was sent (placeholders included): lets tests check restoring
             reply = text
+        if self.fake.reply is not None:
+            reply = self.fake.reply(text) if callable(self.fake.reply) else self.fake.reply
         tool = "TOOL" in text
         reasoning = "Thinking about it." if "THINK" in text else None
 
         def chunk(delta, finish=None):
             return {"id": cid, "object": "chat.completion.chunk", "created": created, "model": model,
-                    "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+                    "choices": [{"index": 0, "delta": delta, "finish_reason": finish}], **tier}
 
         if not body.get("stream"):
             msg = {"role": "assistant", "content": None if tool else reply}
@@ -188,7 +202,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._send(200, {"id": cid, "object": "chat.completion", "created": created, "model": model,
                                     "choices": [{"index": 0, "message": msg,
                                                  "finish_reason": "tool_calls" if tool else "stop"}],
-                                    "usage": usage})
+                                    "usage": usage, **tier})
         self._start_sse()
         if "STREAM_ERROR_FIRST" in text:
             self.wfile.write(b": OPENROUTER PROCESSING\n\n")
@@ -206,9 +220,17 @@ class _Handler(BaseHTTPRequestHandler):
             self._sse(chunk({"tool_calls": [{"index": 0, "function": {"arguments": "\"Oslo\"}"}}]}))
             self._sse(chunk({}, "tool_calls"))
         else:
-            pieces = [reply[i:i + 7] for i in range(0, len(reply), 7)] if "ECHO" in text else ("Hello", " from ", model)
+            pieces = [reply[i:i + 7] for i in range(0, len(reply), 7)] if "ECHO" in text or self.fake.reply else ("Hello", " from ", model)
             for piece in pieces:
-                self._sse(chunk({"content": piece}))
+                try:
+                    self._sse(chunk({"content": piece}))
+                except OSError:
+                    self.fake.cut_at = time.time()
+                    self.close_connection = True
+                    return None
+                if "DROP" in text:           # the line breaks, without any goodbye
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                    return None
                 if "MIDSTREAM_ERROR" in text:
                     return self._sse({"error": {"code": 500, "message": "boom mid-stream"}})
             self._sse(chunk({}, "stop"))
@@ -344,7 +366,9 @@ class FakeProvider:
     def __init__(self, port=0):
         self.requests = []
         self.script = []
+        self.reply = None      # a fixed text to answer with (OpenAI style), or a function of the text received
         self.delay = 0.3
+        self.usage = self.tier = self.cut_at = None    # what it says it used; its service tier; when a caller hung up
         self.lock = threading.Lock()
         handler = type("H", (_Handler,), {"fake": self})
         self.server = ThreadingHTTPServer(("127.0.0.1", port), handler)

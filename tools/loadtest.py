@@ -131,7 +131,7 @@ def main():
         json.dump(cfg, f)
     port = free_port()
     env = dict(os.environ, LLM_PROXY_CONFIG=os.path.join(tmp, "config.json"), LLM_PROXY_DATA_DIR=os.path.join(tmp, "data"),
-               LLM_PROXY_LISTEN_PORT=str(port), LLM_PROXY_LISTEN_HOST="127.0.0.1", LLM_PROXY_HEALTH_INTERVAL="2")
+               LLM_PROXY_LISTEN_PORT=str(port), LLM_PROXY_LISTEN_HOST="127.0.0.1", LLM_PROXY_HEALTH_INTERVAL="2", LLM_PROXY_OPEN_ADMIN="1", LLM_PROXY_MACOS_ALERTS="0")
     proxy = subprocess.Popen([sys.executable, a.proxy], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     try:
         for _ in range(100):

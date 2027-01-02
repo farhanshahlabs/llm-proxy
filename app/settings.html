@@ -4,220 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Settings · Local LLM Proxy</title>
-<style>
-  :root {
-    color-scheme: light;
-    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
-    --grid: #e1e0d9; --border: rgba(11,11,11,.10); --wash: rgba(11,11,11,.04);
-    --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
-    --seq: #2a78d6; --other: #a9a8a1;
-    --good: #0ca30c; --good-text: #006300; --warn: #fab219; --warn-text: #8a5a00; --crit: #d03b3b;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:where(:not([data-theme="light"])) {
-      color-scheme: dark;
-      --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
-      --grid: #2c2c2a; --border: rgba(255,255,255,.10); --wash: rgba(255,255,255,.05);
-      --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
-      --seq: #3987e5; --other: #5d5c58;
-      --good-text: #0ca30c; --warn-text: #fab219;
-    }
-  }
-  :root[data-theme="dark"] {
-    color-scheme: dark;
-    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
-    --grid: #2c2c2a; --border: rgba(255,255,255,.10); --wash: rgba(255,255,255,.05);
-    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
-    --seq: #3987e5; --other: #5d5c58;
-    --good-text: #0ca30c; --warn-text: #fab219;
-  }
-  * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; }
-  body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; overflow-x: hidden; }
-  .wrap { max-width: 1280px; margin: 0 auto; padding: 20px 16px 48px; }
-  button, select, input { font: inherit; color: var(--ink); }
-  button { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 11px; cursor: pointer; }
-  button:hover { background: var(--wash); }
-  button:disabled { opacity: .45; cursor: default; }
-  button.small { padding: 2px 8px; font-size: 12px; }
-  button.danger:hover { border-color: var(--crit); }
-  :focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
-  input, select { background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 5px 9px; max-width: 100%; }
-  input[type=number] { width: 90px; }
-  a { color: var(--s1); }
-  a.btn { text-decoration: none; color: #fff; background: var(--s1); border-radius: 8px; padding: 6px 14px; font-weight: 600; }
-  .muted { color: var(--muted); } .ink2 { color: var(--ink2); } .num { font-variant-numeric: tabular-nums; }
-  code { font-size: 12px; background: var(--wash); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
-
-  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-bottom: 16px; }
-  .top h1 { font-size: 18px; font-weight: 600; margin: 0; }
-  .top .spacer { flex: 1; }
-  .seg { display: inline-flex; background: var(--wash); border-radius: 8px; padding: 2px; flex-wrap: wrap; }
-  .seg button { border: 0; background: transparent; padding: 4px 10px; border-radius: 6px; color: var(--ink2); }
-  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--border); font-weight: 600; }
-  .updated { font-size: 12px; color: var(--muted); }
-
-  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
-  .c12 { grid-column: span 12; } .c8 { grid-column: span 8; } .c7 { grid-column: span 7; } .c6 { grid-column: span 6; } .c5 { grid-column: span 5; } .c4 { grid-column: span 4; }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; min-width: 0; }
-  .card h2 { font-size: 13px; font-weight: 600; margin: 0 0 2px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .card h2 .spacer { flex: 1; }
-  .card .sub { font-size: 12px; color: var(--muted); margin: 0 0 12px; }
-  .banner { border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; border: 1px solid var(--crit); display: none; }
-  .banner.show { display: block; }
-  details.card > summary { cursor: pointer; font-size: 13px; font-weight: 600; list-style: none; }
-  details.card > summary::-webkit-details-marker { display: none; }
-  details.card > summary::before { content: "▸ "; color: var(--muted); }
-  details.card[open] > summary::before { content: "▾ "; }
-
-  .tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
-  .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; min-width: 0; }
-  .tile .label { font-size: 12px; color: var(--ink2); }
-  .tile .value { font-size: 24px; font-weight: 600; letter-spacing: -.02em; margin: 2px 0; overflow-wrap: anywhere; }
-  .tile .value small { font-size: 13px; font-weight: 500; color: var(--ink2); margin-left: 3px; }
-  .tile .sub { font-size: 12px; color: var(--muted); }
-
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
-  th { color: var(--muted); font-weight: 500; font-size: 12px; white-space: nowrap; }
-  td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
-  tr.off td:not(:last-child) { opacity: .5; }
-  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--muted); flex: none; }
-  .dot.on { background: var(--good); } .dot.off { background: var(--crit); } .dot.wait { background: var(--warn); }
-  .tag { display: inline-block; font-size: 11px; color: var(--ink2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; margin: 1px 0 1px 4px; white-space: nowrap; }
-  .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-  .wrapname { overflow-wrap: anywhere; }
-
-  /* Tables become stacked cards on narrow screens: each cell gets its column name as a label. */
-  @media (max-width: 720px) {
-    table.rt thead { display: none; }
-    table.rt, table.rt tbody, table.rt tr, table.rt td { display: block; width: 100%; }
-    table.rt tr { border: 1px solid var(--grid); border-radius: 10px; padding: 6px 10px; margin-bottom: 10px; background: var(--page); }
-    table.rt td { border: 0; padding: 4px 0; text-align: left !important; display: flex; gap: 10px; justify-content: space-between; align-items: baseline; }
-    table.rt td::before { content: attr(data-label); color: var(--muted); font-size: 12px; flex: none; max-width: 40%; }
-    table.rt td[data-label=""]::before { content: none; }
-    table.rt td > * { min-width: 0; }
-    table.rt td.first { font-weight: 600; display: block; }
-    table.rt td.first::before { content: none; }
-    table.rt .acts { justify-content: flex-start; }
-    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .tile .value { font-size: 20px; }
-  }
-
-  .chain { list-style: none; margin: 0; padding: 0; }
-  .chain li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--grid); }
-  .chain .rank { width: 26px; height: 26px; border-radius: 50%; background: var(--wash); display: grid; place-items: center; font-weight: 600; font-size: 12px; flex: none; }
-  .chain select { flex: 1; min-width: 0; }
-  .effective { font-size: 13px; margin-top: 10px; }
-  .order { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 4px 2px 10px; background: var(--page); font-size: 12px; max-width: 100%; }
-  .chip > span:last-of-type { overflow: hidden; text-overflow: ellipsis; }
-  .chip .n { font-weight: 600; color: var(--muted); margin-right: 2px; }
-  .chip button { border: 0; background: transparent; padding: 0 4px; font-size: 12px; color: var(--ink2); }
-  .arrow { color: var(--muted); font-size: 11px; }
-
-  .bars .row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.6fr) auto; gap: 10px; align-items: center; padding: 5px 0; font-size: 13px; }
-  .bars .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .bars .bar { height: 10px; border-radius: 0 4px 4px 0; background: var(--seq); }
-
-  .chart { position: relative; width: 100%; }
-  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
-  .chart .gl { stroke: var(--grid); stroke-width: 1; }
-  .chart .ax { fill: var(--muted); font-size: 11px; }
-  .chart .hit { fill: transparent; }
-  .chart .hit:hover, .chart .hit.on { fill: var(--wash); }
-  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12); min-width: 150px; z-index: 5; display: none; }
-  .tip .tt { color: var(--muted); margin-bottom: 4px; }
-  .tip .ti { display: flex; justify-content: space-between; gap: 12px; }
-  .tip .ti span:first-child::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; background: var(--c); }
-  .tip .tot { border-top: 1px solid var(--grid); margin-top: 4px; padding-top: 4px; font-weight: 600; display: flex; justify-content: space-between; }
-  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink2); margin: 2px 0 6px; }
-  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; background: var(--c); vertical-align: -1px; }
-  .ctl { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--ink2); }
-  .hero { font-size: 32px; font-weight: 600; letter-spacing: -.02em; }
-  .hero small { font-size: 14px; color: var(--ink2); font-weight: 500; }
-
-  .events { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow: auto; }
-  .events li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--grid); }
-  .events .t { font-size: 12px; color: var(--muted); white-space: nowrap; }
-  .empty { color: var(--muted); padding: 14px 0; text-align: center; }
-  .addform { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; align-items: center; }
-  body.ro .card button:not([data-m]), body.ro .addform, body.ro .formgrid, body.ro .admin-only { display: none !important; }
-  .authbar { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--ink2); }
-  .authbar input { width: 170px; }
-  .newkey { margin-top: 10px; padding: 10px; border: 1px dashed var(--border); border-radius: 8px; font-size: 13px; word-break: break-all; }
-  .newkey code { font-size: 14px; user-select: all; }
-  .addform label { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ink2); }
-  .msg { font-size: 12px; min-height: 16px; margin-top: 6px; color: var(--crit); }
-  .msg.ok { color: var(--good-text); }
-  .pill { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; background: var(--wash); color: var(--ink2); white-space: nowrap; }
-  .pill.p0 { color: var(--crit); } .pill.p1 { color: var(--warn-text); } .pill.p3 { color: var(--muted); }
-  .formgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
-  .formgrid label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink2); }
-  .formgrid label.chk { flex-direction: row; align-items: center; }
-
-  @media (max-width: 1000px) { .c8, .c7, .c6, .c5, .c4 { grid-column: span 12; } .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-
-  /* Settings page additions (same tokens as the dashboard) */
-  textarea { font: 13px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; width: 100%; max-width: 100%; resize: vertical; }
-  a.navbtn { text-decoration: none; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 11px; }
-  a.navbtn:hover { background: var(--wash); }
-  button.primary { background: var(--s1); border-color: var(--s1); color: #fff; font-weight: 600; }
-  button.primary:hover { background: var(--s1); filter: brightness(1.08); }
-  .switch { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; font-size: 14px; }
-  .switch input { appearance: none; -webkit-appearance: none; width: 44px; height: 24px; border-radius: 999px; background: var(--other); position: relative; cursor: pointer; border: 0; padding: 0; margin: 0; transition: background .15s; flex: none; }
-  .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
-  .switch input:checked { background: var(--good); }
-  .switch input:checked::after { left: 23px; }
-  .switch input:disabled { opacity: .5; cursor: default; }
-  .switch.sm { font-weight: 400; font-size: 13px; gap: 6px; }
-  .switch.sm input { width: 34px; height: 20px; }
-  .switch.sm input::after { width: 14px; height: 14px; }
-  .switch.sm input:checked::after { left: 17px; }
-  ul.plain { margin: 6px 0 0; padding-left: 18px; }
-  ul.plain li { margin: 2px 0; }
-  .statusline { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; margin: 10px 0 4px; }
-  .pill.v-send { color: var(--good-text); } .pill.v-anon { color: var(--warn-text); } .pill.v-local { color: var(--s1); }
-  .pill.big { font-size: 13px; padding: 3px 12px; }
-  .gauge { height: 8px; border-radius: 4px; background: var(--wash); overflow: hidden; min-width: 90px; width: 100%; }
-  .gauge > div { height: 100%; border-radius: 4px; background: var(--good); }
-  .gauge.amber > div { background: var(--warn); } .gauge.red > div { background: var(--crit); }
-  .gcell { display: flex; flex-direction: column; gap: 3px; min-width: 120px; flex: 1; }
-  pre.req { margin: 8px 0 0; padding: 10px 12px; background: var(--page); border: 1px solid var(--grid); border-radius: 8px; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 480px; overflow: auto; }
-  mark { background: color-mix(in srgb, var(--warn) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
-  .kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; margin-top: 4px; }
-  .kinds label { flex-direction: row !important; align-items: center; gap: 6px !important; font-size: 13px !important; color: var(--ink) !important; }
-  .stack { display: flex; flex-direction: column; gap: 10px; }
-  .pricein { display: flex; gap: 4px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
-  .pricein input { width: 74px; }
-  tr.click { cursor: pointer; }
-  tr.click:hover td { background: var(--wash); }
-  tr.sel td { background: var(--wash); }
-  .note { font-size: 12px; color: var(--ink2); background: var(--wash); border-radius: 8px; padding: 8px 10px; margin: 8px 0 0; }
-  .signin { max-width: 420px; margin: 40px auto; }
-  .signin .addform input { flex: 1; min-width: 160px; }
-  .inl { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
-  .inl input { width: 180px; }
-  details.adv summary { cursor: pointer; font-size: 12px; color: var(--ink2); margin-top: 8px; }
-  .spendtiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
-  @media (max-width: 720px) { .spendtiles { grid-template-columns: 1fr; } .switch { font-size: 13px; } }
-</style>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%20aria-hidden%3D%22true%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%229%22%20fill%3D%22%23f4f7fc%22/%3E%3Cpath%20d%3D%22M8%209h5c4%200%203%207%207%207h4M8%2016h16M8%2023h5c4%200%203-7%207-7%22%20fill%3D%22none%22%20stroke%3D%22%231d2b44%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22/%3E%3Ccircle%20cx%3D%228%22%20cy%3D%229%22%20r%3D%222.6%22%20fill%3D%22%232a78d6%22/%3E%3Ccircle%20cx%3D%228%22%20cy%3D%2216%22%20r%3D%222.6%22%20fill%3D%22%231baf7a%22/%3E%3Ccircle%20cx%3D%228%22%20cy%3D%2223%22%20r%3D%222.6%22%20fill%3D%22%23eb6834%22/%3E%3Ccircle%20cx%3D%2224.5%22%20cy%3D%2216%22%20r%3D%223%22%20fill%3D%22%231d2b44%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<div class="wrap">
+<header class="band"><div class="in">
   <div class="top">
-    <h1>Local LLM Proxy <span class="muted" style="font-weight:400">· Settings</span></h1>
-    <span class="updated" id="updated"></span>
+    <h1><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#f4f7fc"/><path d="M8 9h5c4 0 3 7 7 7h4M8 16h16M8 23h5c4 0 3-7 7-7" fill="none" stroke="#1d2b44" stroke-width="2.4" stroke-linecap="round"/><circle cx="8" cy="9" r="2.6" fill="#2a78d6"/><circle cx="8" cy="16" r="2.6" fill="#1baf7a"/><circle cx="8" cy="23" r="2.6" fill="#eb6834"/><circle cx="24.5" cy="16" r="3" fill="#1d2b44"/></svg><span>Local LLM Proxy</span></h1>
+    <nav class="nav" aria-label="Pages"><a href="/dashboard">Dashboard</a><a href="/settings" aria-current="page">Settings</a><a href="/chat">Chat</a></nav>
     <div class="spacer"></div>
+    <span class="updated" id="updated"></span>
     <div class="authbar" id="authbar"></div>
     <button id="themeBtn">Theme: auto</button>
-    <a class="navbtn" href="/dashboard">Dashboard</a>
   </div>
+</div></header>
+<div class="wrap">
   <div class="banner" id="banner" role="alert"></div>
 
   <div class="card signin" id="signin" hidden>
     <h2>Sign in</h2>
-    <p class="sub">The Settings page is for the admin only. Enter the admin key (config <code>admin_key</code>, Docker <code>PROXY_ADMIN_KEY</code>).</p>
+    <p class="sub">The Settings page is for the admin only. Enter the admin key: the one you set (Docker <code>PROXY_ADMIN_KEY</code> in <code>.env</code>, direct install <code>admin_key</code> in <code>config.json</code>), or else the one in the file <code>admin_key</code> in the data folder.</p>
     <div class="addform">
       <input id="siKey" type="password" placeholder="admin key" aria-label="Admin key" autocomplete="current-password">
       <button id="siGo" class="primary">Sign in</button>
@@ -225,9 +31,14 @@
     <div class="msg" id="siMsg" aria-live="polite"></div>
   </div>
 
-  <main id="main" hidden>
+  <div id="main" class="layout" hidden>
+  <nav class="side" aria-label="Settings sections">
+    <input id="find" type="search" placeholder="Find a setting" aria-label="Find a setting" autocomplete="off">
+    <div id="tabs"></div>
+  </nav>
+  <main>
   <!-- 1. Status -->
-  <section class="grid">
+  <section class="grid" data-tab="overview">
     <div class="card c12">
       <h2>Status</h2>
       <p class="sub">When on, approved API keys that are allowed the cloud can ask for cloud models. Every request goes through the privacy gatekeeper first; nothing is sent while there are problems below.</p>
@@ -236,7 +47,13 @@
         <span id="readyText"></span>
         <span id="encText" class="ink2"></span>
       </div>
+      <div class="statusline" style="margin-top:8px">
+        <label class="switch sm"><input type="checkbox" id="tlOn" role="switch"> <span>Trial mode: check requests for cloud models, but send nothing</span></label>
+        <button class="small" id="tlShow">See what would have been sent</button>
+      </div>
+      <p class="muted" style="font-size:12px;margin:4px 0 0">Try the privacy check on your own requests before you switch cloud models on. A local model answers them. It needs no cloud account.</p>
       <div id="problems"></div>
+      <ul class="steps" id="steps"></ul>
       <div class="statusline" style="margin-top:12px">
         <label class="switch sm"><input type="checkbox" id="ccOn" role="switch"> <span>Claude Code add-on (subscription account)</span></label>
         <span id="ccText" class="muted" style="font-size:12px"></span>
@@ -246,13 +63,13 @@
   </section>
 
   <!-- 2. Accounts -->
-  <section class="grid">
+  <section class="grid" data-tab="accounts">
     <div class="card c12">
       <h2>Cloud accounts</h2>
       <p class="sub">API keys for cloud providers. Keys are stored encrypted and shown only as their last 4 characters. The proxy picks an account with budget left, then a healthy one, then the cheapest for the model, then your order under Models.</p>
       <table class="rt"><thead><tr><th>Account</th><th>Status</th><th class="r">Spend this month</th><th>On</th><th></th></tr></thead><tbody id="accBody"></tbody></table>
       <div class="msg" id="accMsg" aria-live="polite"></div>
-      <div class="card" style="margin-top:12px;background:var(--page)">
+      <div class="card" style="margin-top:14px">
         <h2>Add an account</h2>
         <div class="formgrid" style="margin-top:8px">
           <label>Provider<select id="aProv"></select></label>
@@ -271,7 +88,7 @@
   </section>
 
   <!-- 3. Models -->
-  <section class="grid">
+  <section class="grid" data-tab="models">
     <div class="card c12">
       <h2>Cloud models</h2>
       <p class="sub" id="mSource"></p>
@@ -282,12 +99,12 @@
   </section>
 
   <!-- 4. Cloud categories -->
-  <section class="grid">
+  <section class="grid" data-tab="models">
     <div class="card c12">
       <h2>Cloud categories</h2>
       <p class="sub">A name apps can ask for (e.g. <code>"model": "cloud-best"</code>) that tries these cloud models in order.</p>
       <table class="rt"><thead><tr><th>Category</th><th>Models (in order)</th><th>Description</th><th></th></tr></thead><tbody id="ccatBody"></tbody></table>
-      <div id="ccatForm" class="card" style="margin-top:12px;background:var(--page)">
+      <div id="ccatForm" class="card" style="margin-top:14px">
         <h2 id="ccatTitle">Add a cloud category</h2>
         <div class="formgrid" style="margin-top:8px">
           <label>Name<input id="ccName" placeholder="e.g. cloud-best" maxlength="32"></label>
@@ -300,11 +117,40 @@
     </div>
   </section>
 
+  <!-- 4b. Models and trust -->
+  <section class="grid" data-tab="trust">
+    <div class="card c12">
+      <h2>How far you trust each place</h2>
+      <p class="sub">Your own machines start as trusted, cloud services as not trusted. A level only makes things stricter: whatever goes to a cloud service is checked for private data at every level.</p>
+      <ul class="levels" id="trLevels"></ul>
+      <table class="rt"><thead><tr><th>Place</th><th>Kind</th><th>Trust level</th></tr></thead><tbody id="trPlaces"></tbody></table>
+      <div class="msg" id="trMsg" aria-live="polite"></div>
+    </div>
+    <div class="card c6">
+      <h2>Lowest level for a key</h2>
+      <p class="sub">Requests with this key never go to a place below the level. If a cloud service isn't trusted enough, a trusted machine answers instead.</p>
+      <table class="rt"><thead><tr><th>Key</th><th>Lowest level</th></tr></thead><tbody id="trKeys"></tbody></table>
+      <div class="msg" id="trKeyMsg" aria-live="polite"></div>
+    </div>
+    <div class="card c6">
+      <h2>Lowest level for a category</h2>
+      <p class="sub">The same for everything that asks for this category. If the key asks for more, the key counts.</p>
+      <table class="rt"><thead><tr><th>Category</th><th>Lowest level</th></tr></thead><tbody id="trCats"></tbody></table>
+      <div class="msg" id="trCatMsg" aria-live="polite"></div>
+    </div>
+    <div class="card c12">
+      <h2>What each model is good for</h2>
+      <p class="sub">Your own words, for you and for programs that choose a model for a task. Programs can read them, with the measured speed and waiting time, once you give them a key under Sharing.</p>
+      <div id="trModels"></div>
+      <div class="msg" id="trModelMsg" aria-live="polite"></div>
+    </div>
+  </section>
+
   <!-- 5. Budgets -->
-  <section class="grid">
+  <section class="grid" data-tab="accounts">
     <div class="card c12">
       <h2>Budgets</h2>
-      <p class="sub">Cloud spend so far and the limits that stop it. A request that would go over a limit is answered by a local model instead.</p>
+      <p class="sub">Cloud spend so far and the limits that stop it. A request that would go over a limit is refused: the program that sent it gets an error that says which limit it is and when it starts again.</p>
       <div class="spendtiles" id="spendTiles"></div>
       <table class="rt"><thead><tr><th>Applies to</th><th>Limit</th><th>Used</th><th>Resets</th><th></th></tr></thead><tbody id="bBody"></tbody></table>
       <div class="addform">
@@ -319,10 +165,20 @@
   </section>
 
   <!-- 6. Gatekeeper -->
-  <section class="grid">
+  <section class="grid" data-tab="privacy">
     <div class="card c12">
       <h2>Privacy gatekeeper</h2>
       <p class="sub">Before anything goes to the cloud, fixed patterns and a local model look for secrets and personal data and swap them for placeholders. The answer gets the real values back.</p>
+      <h3 style="font-size:14px;margin:14px 0 2px">Always hide these words</h3>
+      <p class="sub">Family names, your street, a company or project name. One per line. This is the most reliable protection for names: the checks can miss a name they don't know.</p>
+      <textarea id="gWords" rows="5" spellcheck="false" aria-label="Words to always hide, one per line" placeholder="Virtanen&#10;Rosewood"></textarea>
+      <h3 style="font-size:14px;margin:18px 0 2px">What to look for</h3>
+      <p class="sub">Leave everything on unless you're sure. A kind that is off is sent as it is.</p>
+      <div class="offnote" id="gOff" role="status" hidden></div>
+      <div id="gKinds"></div>
+      <details class="adv"><summary>Advanced: key names, keep-local rules and checking models</summary>
+      <div class="kinds" id="gChecks" style="margin:10px 0;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))"></div>
+      <div class="formgrid" style="margin-bottom:12px"><label><span>Extra key names whose value is a secret (one per line, e.g. <code>pin_code</code>)</span><textarea id="gKeys" rows="3" spellcheck="false"></textarea></label></div>
       <datalist id="localModels"></datalist>
       <div class="formgrid">
         <label>Gatekeeper model (local)<input id="gModel" list="localModels" placeholder="e.g. fast"></label>
@@ -333,23 +189,22 @@
         <label class="chk"><input type="checkbox" id="gImages"> Read images before sending</label>
         <label>Vision model for images<input id="gVision" list="localModels" placeholder="e.g. best"></label>
       </div>
-      <h3 style="font-size:13px;margin:14px 0 2px">What to hide</h3>
-      <div class="kinds" id="gKinds"></div>
-      <div class="kinds" id="gChecks" style="margin-top:8px"></div>
-      <div class="formgrid" style="margin-top:12px">
-        <label><span>Extra words to always hide (one per line, e.g. family names)</span><textarea id="gWords" rows="5" spellcheck="false"></textarea></label>
-        <label><span>Extra key names to treat as secret (one per line, e.g. <code>pin_code</code>)</span><textarea id="gKeys" rows="5" spellcheck="false"></textarea></label>
+      <h3 style="font-size:14px;margin:14px 0 2px">Second look</h3>
+      <p class="sub">Another local model checks requests that may hold names, or came with images, once more. If it finds something private that would still be sent, the request stays local. More gets kept local, and each check takes longer. Empty = off.</p>
+      <div class="formgrid">
+        <label>Second model for text<input id="gSecond" list="localModels" placeholder="off"></label>
+        <label>Second vision model for images<input id="gSecondVision" list="localModels" placeholder="off"></label>
       </div>
-      <div class="addform"><button id="gSave">Save gatekeeper settings</button></div>
+      </details>
       <div class="msg" id="gMsg" aria-live="polite"></div>
     </div>
   </section>
 
   <!-- 7. Preview -->
-  <section class="grid">
+  <section class="grid" data-tab="test">
     <div class="card c12">
-      <h2>Preview</h2>
-      <p class="sub">Paste text, or a whole JSON chat request, and see exactly what would be sent. Nothing is sent to the cloud.</p>
+      <h2>Try it on your own text</h2>
+      <p class="sub">Paste text, or a whole JSON chat request, and see exactly what would be sent. Nothing is sent to the cloud. Uses the saved privacy settings.</p>
       <textarea id="pText" rows="7" spellcheck="false" placeholder="e.g. My router 10.0.0.1 has password hunter2, ask Anna at anna@example.org"></textarea>
       <div class="addform">
         <label><input type="checkbox" id="pModel" checked> also ask the gatekeeper model (slower)</label>
@@ -361,7 +216,7 @@
   </section>
 
   <!-- 8. Self-test -->
-  <section class="grid">
+  <section class="grid" data-tab="test">
     <div class="card c12">
       <h2>Self-test</h2>
       <p class="sub">Runs built-in samples (Home Assistant configs, logs, chats) with planted secrets and names, and shows what was caught and missed, so the gatekeeper's quality is measured, not assumed.</p>
@@ -374,29 +229,183 @@
     </div>
   </section>
 
+  <!-- 8b. Requests that wait for a yes -->
+  <section class="grid" data-tab="activity">
+    <div class="card c12" id="askCard" hidden>
+      <h2>Waiting for your approval</h2>
+      <p class="sub">A program that is new to the cloud asks first. This is what would be sent, after the privacy check. Without an answer a local model takes the request when its time is over.</p>
+      <div id="askList"></div>
+      <div class="msg" id="askMsg" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- 9b. Trial mode -->
+  <section class="grid" data-tab="activity">
+    <div class="card c12" id="tlCard">
+      <h2>Trial mode: what would have been sent <span class="spacer"></span><button class="small danger" id="tlClear">Delete these records</button></h2>
+      <p class="sub">While trial mode is on (Overview), requests for cloud models are answered by a local model and checked afterwards. Nothing goes to the cloud. Read some of them: a name or a detail that you can still see here would have left your network. Add it to the words that are always hidden.</p>
+      <div class="statusline"><span id="tlState"></span><span class="ink2" id="tlSum"></span></div>
+      <label class="switch sm" style="margin-top:8px"><input type="checkbox" id="tlLocal" role="switch"> <span>Also check what clients with <i>Cloud allowed</i> ask of local models</span></label>
+      <p class="muted" style="font-size:12px;margin:4px 0 0">This way programs need no change. It is extra work for your local models, one request at a time, and some are left out when it is busy. Requests are kept here encrypted, with private values hidden, for 7 days.</p>
+      <table class="rt" style="margin-top:10px"><thead><tr><th>Time</th><th>Client</th><th>Asked for</th><th>Verdict</th><th>Hidden or reason</th><th></th></tr></thead><tbody id="tlBody"></tbody></table>
+      <div class="msg" id="tlMsg" aria-live="polite"></div>
+      <div id="tlDetail"></div>
+    </div>
+  </section>
+
+  <!-- 9a. Words that left for the first time -->
+  <section class="grid" data-tab="activity">
+    <div class="card c12" id="fwCard">
+      <h2>What left for the first time <span class="spacer"></span><button class="small" id="fwSeen">I have looked at these</button></h2>
+      <p class="sub">Words that were in a request to a cloud model for the first time in 7 days, newest first. The checks can miss a name they don't know: look for names, streets and projects here, and press <b>Always hide</b>. After a few days only a few are new.</p>
+      <div class="fwbar">
+        <select id="fwShow" aria-label="Which ones"><option value="names">Likely names</option><option value="words">All words</option><option value="fields">Field names</option></select>
+        <input id="fwFind" type="search" placeholder="Find a word" aria-label="Find a word" maxlength="60">
+        <label class="switch sm"><input type="checkbox" id="fwAll" role="switch"> <span>Also those I have looked at</span></label>
+      </div>
+      <p class="muted" id="fwNote" style="font-size:12px;margin:8px 0 0"></p>
+      <table class="rt" style="margin-top:6px"><thead><tr><th>Word</th><th>First sent</th><th>Client</th><th>Model</th><th></th></tr></thead><tbody id="fwBody"></tbody></table>
+      <button class="small" id="fwMore" style="margin-top:8px" hidden>Show more</button>
+      <div class="msg" id="fwMsg" aria-live="polite"></div>
+    </div>
+  </section>
+
   <!-- 9. Log -->
-  <section class="grid">
+  <section class="grid" data-tab="activity">
     <div class="card c12">
-      <h2>What was sent <span class="spacer"></span><button class="small" id="logReload">Reload</button></h2>
-      <p class="sub">The last 50 cloud requests, as sent (anonymised), kept for 7 days. Click a row to see the request.</p>
-      <table class="rt"><thead><tr><th>Time</th><th>Client</th><th>Model</th><th>Provider</th><th>Verdict</th><th>Hidden</th><th class="r">Cost</th><th></th></tr></thead><tbody id="logBody"></tbody></table>
+      <h2>Cloud activity <span class="spacer"></span><button class="small" id="logReload">Reload</button></h2>
+      <p class="sub">The last 50 decisions from the past 7 days. Select View to see what was sent. For requests kept local, only the reason and request details such as time and client are recorded.</p>
+      <table class="rt"><thead><tr><th>Time</th><th>Client</th><th>Model</th><th>Provider</th><th>Verdict</th><th>Changes or reason</th><th class="r">Cost</th><th></th></tr></thead><tbody id="logBody"></tbody></table>
       <div id="logDetail"></div>
     </div>
   </section>
 
   <!-- 10. Clients -->
-  <section class="grid">
+  <section class="grid" data-tab="activity">
     <div class="card c12">
       <h2>Clients allowed the cloud</h2>
       <p class="sub">Only approved API keys can be allowed cloud models. Approval by name or IP address never counts for the cloud: anyone on the network can send any name or pretend to come from an address, but a created key can't be guessed.</p>
-      <table class="rt"><thead><tr><th>Key</th><th>Kind</th><th class="r">Requests</th><th>Last used</th><th>Cloud allowed</th></tr></thead><tbody id="clBody"></tbody></table>
+      <table class="rt"><thead><tr><th>Key</th><th>Kind</th><th class="r">Requests</th><th>Last used</th><th>Cloud allowed</th><th>Asks first</th></tr></thead><tbody id="clBody"></tbody></table>
       <p class="muted" id="clNote" style="font-size:12px;margin:8px 0 0"></p>
+      <div class="addform"><label class="switch sm"><input type="checkbox" id="askNew" role="switch"> <span>A program that is newly allowed the cloud asks first</span></label>
+        <label>Wait <input type="number" id="askMin" min="1" max="60" style="width:70px"> minutes for an answer</label><button class="small" id="askSave">Save</button></div>
+      <p class="muted" style="font-size:12px;margin:4px 0 0"><b>Asks first</b>: the next 3 requests of a program wait until you have seen what would be sent, here at the top of this page, on a phone too. If you don't answer in time, a local model does. Alerts (Dashboard, Log and alerts) tell you that one is waiting.</p>
       <div class="msg" id="clMsg" aria-live="polite"></div>
     </div>
   </section>
+
+  <!-- 11. Sharing the figures -->
+  <section class="grid" data-tab="sharing">
+    <div class="card c12">
+      <h2>Share the figures</h2>
+      <p class="sub">Home Assistant, Grafana and other programs can show how much the proxy is used and how fast it is. They get sums and measurements: requests, tokens, waiting time, speed, errors and cost, for each model and machine. Programs that choose a model for a task can also read what you wrote about each one. They never get a request or an answer, who asked, an address or an error message.</p>
+      <div class="statusline">
+        <label class="switch"><input type="checkbox" id="shOn" role="switch"> <span id="shOnText">Sharing off</span></label>
+        <span class="muted" id="shReaders"></span>
+      </div>
+      <div class="msg" id="shMsg" aria-live="polite"></div>
+    </div>
+    <div class="card c6">
+      <h2>Home Assistant (MQTT)</h2>
+      <p class="sub">The sensors appear in Home Assistant by themselves. It needs an MQTT broker, such as its add-on Mosquitto, and the MQTT integration.</p>
+      <div class="statusline"><span id="mqState"></span></div>
+      <div class="formgrid" style="margin-top:8px">
+        <label>Address of the broker<input id="mqHost" placeholder="192.168.1.10" autocomplete="off" spellcheck="false"></label>
+        <label>Port<input id="mqPort" type="number" min="1" max="65535" style="width:100%"></label>
+        <label>User<input id="mqUser" autocomplete="off" spellcheck="false"></label>
+        <label>Password<input id="mqPass" type="password" autocomplete="new-password"></label>
+      </div>
+      <details class="adv"><summary>Advanced</summary>
+        <div class="formgrid" style="margin-top:8px">
+          <label>Discovery prefix<input id="mqPrefix" spellcheck="false"></label>
+          <label class="chk"><input type="checkbox" id="mqTls"> Encrypted connection (TLS, usually port 8883)</label>
+        </div>
+      </details>
+      <div class="addform"><button id="mqGo" class="primary">Connect</button><button id="mqOff">Switch off and remove the sensors</button></div>
+      <div class="msg" id="mqMsg" aria-live="polite"></div>
+    </div>
+    <div class="card c6">
+      <h2>Keys for other programs</h2>
+      <p class="sub">A key made here reads one of two things and opens nothing else.</p>
+      <table class="rt"><thead><tr><th>Key for</th><th>Reads</th><th>Last used</th><th></th></tr></thead><tbody id="shKeys"></tbody></table>
+      <div class="addform"><input id="shKeyName" placeholder="Who for? e.g. Grafana" maxlength="48" aria-label="Who the key is for"><select id="shKeySort" aria-label="What the key reads"><option value="figures">the figures</option><option value="models">facts about the models</option></select><button id="shKeyAdd">Create a key</button></div>
+      <div id="shNewKey"></div>
+      <div class="msg" id="shKeyMsg" aria-live="polite"></div>
+      <div class="note">
+        <div>The figures as JSON: <code id="shUrl1"></code></div>
+        <div>The figures as a live stream: <code id="shUrl2"></code></div>
+        <div>Facts about the models: <code id="shUrl4"></code></div>
+        <div>Prometheus: <code id="shUrl3"></code></div>
+        <div style="margin-top:6px"><label class="switch sm"><input type="checkbox" id="shProm" role="switch"> <span>Figures for Prometheus. The address then needs a key too.</span></label></div>
+      </div>
+    </div>
+    <div class="card c12">
+      <h2>What the machines are called outside</h2>
+      <p class="sub">The real name of a computer often holds somebody's name, so others see a number until you choose a name here.</p>
+      <table class="rt"><thead><tr><th>Machine</th><th>Others see</th><th>Name for sharing</th><th></th></tr></thead><tbody id="shNames"></tbody></table>
+      <div class="msg" id="shNameMsg" aria-live="polite"></div>
+    </div>
+    <div class="card c12">
+      <h2>What others get <span class="spacer"></span><button class="small" id="shPrevGo">Show it now</button></h2>
+      <p class="sub">Exactly what each of them receives, made by the same part of the proxy. Nothing is sent by looking.</p>
+      <div class="seg" id="shPrevSeg" hidden><button data-p="json" aria-pressed="true">Address and stream</button><button data-p="models" aria-pressed="false">Facts about the models</button><button data-p="mqtt" aria-pressed="false">Home Assistant</button><button data-p="prometheus" aria-pressed="false">Prometheus</button></div>
+      <div id="shPrev"></div>
+      <div class="msg" id="shPrevMsg" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- 12. Export and import -->
+  <section class="grid" data-tab="history">
+    <div class="card c6">
+      <h2>Export statistics and logs</h2>
+      <p class="sub">One file with the whole history, for safety before a big update or to move to another computer.</p>
+      <p style="margin:0">In the file:</p>
+      <ul class="plain" id="exHolds"></ul>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">Not in it: requests and answers, API keys, settings, and the store of hidden values.</p>
+      <div class="addform"><label class="switch sm"><input type="checkbox" id="exLess" role="switch"> <span>Leave out who asked, events and error messages</span></label></div>
+      <div class="addform"><a class="btn" id="exGo" href="/api/export" download>Download</a></div>
+      <div class="offnote" id="exWarn"></div>
+    </div>
+    <div class="card c6">
+      <h2>Import statistics and logs</h2>
+      <p class="sub">First you see what is in the file and what would be added. Then it adds what is missing here, all of it or nothing. What is here already stays as it is, and a copy of the database is made before.</p>
+      <div class="addform"><input id="imFile" type="file" accept=".gz,application/gzip" aria-label="Exported file"></div>
+      <div id="imOut"></div>
+      <div class="msg" id="imMsg" aria-live="polite"></div>
+    </div>
+    <div class="card c6">
+      <h2>Back up all settings</h2>
+      <p class="sub">One encrypted file, for a new computer or for the day after a mistake.</p>
+      <p style="margin:0">In the file:</p>
+      <ul class="plain">
+        <li>Machines, categories, models and their notes, limits and alerts</li>
+        <li>API keys of your programs, keys of machines and cloud accounts, budgets</li>
+        <li>What the privacy check looks for, trust levels, sharing</li>
+      </ul>
+      <p class="muted" style="font-size:12px;margin:8px 0 0">Not in it: the admin key, the vault key, the files .env and config.json, statistics (download them above), and what was hidden from cloud models.</p>
+      <div class="addform"><a class="btn" id="bkGo" href="/api/backup" download>Download backup</a></div>
+      <div class="offnote" id="bkKey"><b>Keep the vault key in another place</b>, like a password manager: PROXY_VAULT_KEY in the file .env. Without it nobody can open this file, not even you. With both, anybody can.</div>
+      <div class="msg" id="bkMsg" aria-live="polite"></div>
+    </div>
+    <div class="card c6">
+      <h2>Restore a backup</h2>
+      <p class="sub">First you see what is in the file. Then it replaces all settings here, at once and without a restart. A backup of the settings from before stays in the data folder.</p>
+      <div class="addform"><input id="rsFile" type="file" accept=".llmproxy" aria-label="Backup file"></div>
+      <div class="addform"><input id="rsKey" type="password" autocomplete="off" placeholder="Vault key of the backup" aria-label="Vault key of the backup"><button id="rsLook">Open the file</button></div>
+      <p class="muted" style="font-size:12px;margin:4px 0 0">The key is only needed if the backup comes from a proxy with another vault key.</p>
+      <div id="rsOut"></div>
+      <div class="msg" id="rsMsg" aria-live="polite"></div>
+    </div>
+  </section>
   </main>
+  </div>
+</div>
+<div class="savebar" id="savebar" role="region" aria-label="Unsaved changes" hidden>
+  <span id="saveText">Unsaved privacy changes</span><span class="spacer"></span>
+  <button id="gDiscard">Discard</button><button id="gSave" class="primary">Save changes</button>
 </div>
 
+<script src="/live.js"></script>
 <script>
 (function () {
   'use strict';
@@ -410,16 +419,23 @@
   const ago = ts => { const s = Date.now() / 1000 - ts; return s < 60 ? 'just now' : fmtDur(s) + ' ago'; };
   const agoOr = t => t ? ago(t) : '–';
   const localTime = ts => new Date(ts * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  // fetch that never throws: a dropped connection comes back as status 0.
-  async function api(url, body, method) {
-    let r;
-    try { r = await fetch(url, body === undefined && !method ? undefined : { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); }
-    catch (e) { return { ok: false, status: 0, data: { error: 'The proxy did not answer (connection closed).' } }; }
-    let d = null; try { d = await r.json(); } catch (e) { }
-    if (r.status === 401) showSignIn();
-    return { ok: r.ok && !(d && d.ok === false), status: r.status, data: d };
+  async function api(url, body, method, more) { const r = await Live.ask(url, body, method, more); if (r.status === 401) showSignIn(); return r; }
+  const errOf = Live.reason, always = () => true;
+  // Everything that changes a setting: ask, show in every place what the proxy says now, and say why if it refused. run() looks up what it
+  // changes when its turn comes.
+  function act(msg, run, done, o) {
+    return Live.change(run, after, o).then(r => { if (!r.ok && r.data && r.data.changed_elsewhere && o && o.form) o.form._warned = true; if (msg) say(msg, r.ok ? (typeof done === 'function' ? done(r) : done) || '' : errOf(r), r.ok); return r; });
   }
-  const errOf = (r, fb) => (r.data && (r.data.error || r.data.message)) || (r.status ? `${fb || 'Failed'} (HTTP ${r.status})` : fb || 'Failed');
+  // Send a form. What was typed after the press stays, and if somebody else changed the setting meanwhile it is said first.
+  function submit(form, msg, send, done) {
+    if (!form.ready(t => say(msg, t))) return Promise.resolve({ ok: false, asked: true });
+    return act(msg, async () => { const sent = form.read(), r = await send(sent, { seen: form.seen }); if (r.ok) form.saved(sent); return r; }, done, { form, again: () => !form._clash });
+  }
+  // The same for something that is written into a row of a list: send(row) and what the page had read when it was written.
+  function submitRow(box, key, msg, send, done) {
+    Live.upToDate(box); const n = Live.find(box, key); if (n && !Live.sure(n, t => say(msg, t))) return;
+    act(msg, async () => { const r = await send({ seen: REV }); if (r.ok) Live.saved(Live.find(box, key)); return r; }, done, { form: { set _warned(v) { const x = Live.find(box, key); if (x && x._clash) x._warned = v; } }, again: () => { const x = Live.find(box, key); return !!x && !x._clash; } });
+  }
   function say(id, text, ok) { const m = $(id); m.textContent = text || ''; m.classList.toggle('ok', !!ok); }
   function trow(labels, cells, cls) {
     const tr = el('tr'); if (cls) tr.className = cls;
@@ -432,6 +448,8 @@
     return tr;
   }
   function emptyRow(body, n, text) { const tr = el('tr'); const td = el('td', 'empty', text); td.colSpan = n; td.dataset.label = ''; tr.appendChild(td); body.appendChild(tr); }
+  // A dot and its text. They belong together: the dot stands in the middle of the first line, however narrow the place is.
+  function state(cls, text, nr) { const s = el('span', 'state'); if (nr) s.appendChild(el('span', 'n', nr)); s.appendChild(el('span', 'dot ' + (cls || ''))); s.appendChild(el('span', null, text)); return s; }
   function toggle(checked, label, onChange) {
     const l = el('label', 'switch sm'); const cb = el('input'); cb.type = 'checkbox'; cb.setAttribute('role', 'switch'); cb.checked = !!checked; cb.setAttribute('aria-label', label);
     cb.addEventListener('change', () => onChange(cb.checked, cb)); l.appendChild(cb); return l;
@@ -441,7 +459,7 @@
     const m = map[v] || [v || '?', ''];
     return el('span', 'pill ' + m[1], m[0]);
   }
-  const countsText = c => { const e = Object.entries(c || {}); return e.length ? e.map(([k, n]) => `${k} ${n}`).join(' · ') : 'nothing'; };
+  const countsText = c => { const e = Object.entries(c || {}); return e.length ? e.map(([k, n]) => k === 'image_description' ? `${n} image${n === 1 ? '' : 's'} replaced by text` : `${k} ${n}`).join(' · ') : 'nothing'; };
 
   // Placeholders and stand-ins the gatekeeper writes (vault.py): __KIND_N__, kind_n inside identifiers,
   // documentation IPs, 2001:db8::, user N@example.com, MAC 02:00:00:xx:xx:xx.
@@ -466,28 +484,30 @@
   function applyTheme(m) { if (m === 'light' || m === 'dark') document.documentElement.dataset.theme = m; else delete document.documentElement.dataset.theme; themeBtn.textContent = 'Theme: ' + (m === 'light' || m === 'dark' ? m : 'auto'); }
   applyTheme(store('theme'));
   themeBtn.addEventListener('click', () => { const c = store('theme'); const n = c === 'light' ? 'dark' : c === 'dark' ? 'auto' : 'light'; store('theme', n); applyTheme(n); });
+  Live.hear('theme', () => applyTheme(store('theme')));
 
   // ---------------------------------------------------------------- sign-in
   let signedIn = false;
   function showSignIn() {
-    signedIn = false; $('#main').hidden = true; $('#signin').hidden = false;
+    signedIn = false; if (poll) poll.abort(); $('#savebar').hidden = true; $('#main').hidden = true; $('#signin').hidden = false;
     const bar = $('#authbar'); bar.textContent = ''; bar.appendChild(el('span', null, 'Not signed in'));
   }
   function showSignedIn() {
     signedIn = true; $('#main').hidden = false; $('#signin').hidden = true;
     const bar = $('#authbar'); bar.textContent = ''; bar.appendChild(el('span', null, 'Signed in'));
-    const b = el('button', 'small', 'Sign out'); b.addEventListener('click', async () => { await api('/api/logout', {}); showSignIn(); }); bar.appendChild(b);
+    const b = el('button', 'small', 'Sign out'); b.addEventListener('click', async () => { await api('/api/logout', {}); Live.tell('auth'); showSignIn(); }); bar.appendChild(b);
   }
   async function signIn() {
     const r = await api('/api/login', { key: $('#siKey').value });
     if (!r.ok) { say('#siMsg', errOf(r, 'Sign-in failed')); return; }
-    $('#siKey').value = ''; say('#siMsg', ''); loadAll();
+    $('#siKey').value = ''; say('#siMsg', ''); Live.tell('auth'); loadAll();
   }
   $('#siGo').addEventListener('click', signIn);
   $('#siKey').addEventListener('keydown', e => { if (e.key === 'Enter') signIn(); });
 
   // ---------------------------------------------------------------- data
-  let STATUS = null, ACC = [], PROVIDERS = {}, MODELS = null, BUD = null, GK = null, STATE = null;
+  let REV = null, poll = null;                 // the mark of everything the page has loaded, and the request that waits for news
+  let LOCALS = null, STATUS = null, ACC = [], PROVIDERS = {}, MODELS = null, BUD = null, GK = null, STATE = null;
   const provName = p => PROVIDERS[p] || p;
   const cloudModelNames = () => (MODELS ? MODELS.models.map(m => m.name) : []);
 
@@ -496,90 +516,141 @@
     const s = STATUS; PROVIDERS = s.providers || PROVIDERS;
     $('#cloudOn').checked = !!s.enabled; $('#cloudOnText').textContent = s.enabled ? 'Cloud models on' : 'Cloud models off';
     const rt = $('#readyText'); rt.textContent = '';
-    rt.appendChild(el('span', 'dot ' + (s.ready ? 'on' : s.enabled ? 'off' : '')));
-    rt.appendChild(document.createTextNode(s.ready ? 'Ready: cloud requests can be served' : 'Not ready'));
+    const trying = !!(s.trial && s.trial.on); $('#tlOn').checked = trying;
+    rt.appendChild(state(s.ready ? 'on' : s.enabled ? 'off' : '', s.ready ? 'Ready: cloud requests can be served' : trying ? 'Trial mode: requests are checked, nothing is sent' : 'Not ready'));
     $('#encText').textContent = s.encryption ? 'Encryption OK' + (s.key_id ? ` (vault key ${s.key_id})` : '') : 'Encryption problem: ' + (s.encryption_problem || 'unknown');
-    $('#encText').style.color = s.encryption ? '' : 'var(--crit)';
+    $('#encText').style.color = s.encryption ? '' : 'var(--crit-text)';
     const pb = $('#problems'); pb.textContent = '';
-    const probs = s.problems || [];
-    if (probs.length) {
-      pb.appendChild(el('div', 'ink2', probs.length === 1 ? 'One thing to fix first:' : `${probs.length} things to fix first:`));
-      const ul = el('ul', 'plain'); probs.forEach(p => { const t = String(p); ul.appendChild(el('li', null, t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? '' : '.'))); }); pb.appendChild(ul);
-    }
-    if (!s.admin_key_set) pb.appendChild(el('div', 'msg', 'No admin key is set: cloud features stay off until one is.'));
+    const covered = /admin key|VAULT_KEY|switched off|no cloud account/i;   // the checklist shows these
+    const probs = (s.problems || []).filter(x => !covered.test(String(x)));
+    if (probs.length) { const ul = el('ul', 'plain'); probs.forEach(p => { const t = String(p); ul.appendChild(el('li', null, t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? '' : '.'))); }); pb.appendChild(ul); }
+    renderSteps();
     const cc = s.claude_code || {};
     $('#ccOn').checked = !!cc.enabled; $('#ccOn').disabled = !cc.installed && !cc.enabled;
     $('#ccText').textContent = cc.installed ? (cc.enabled ? 'On: Claude models can also use a Claude Code account.' : 'Installed, off.') : 'Not installed in this proxy' + (cc.detail ? ` (${cc.detail})` : '') + '.';
   }
-  $('#cloudOn').addEventListener('change', async () => {
-    const on = $('#cloudOn').checked;
-    const r = await api('/api/cloud/enable', { enabled: on });
-    say('#stMsg', r.ok ? (on ? 'Cloud models switched on.' : 'Cloud models switched off.') : errOf(r, 'Could not switch'), r.ok);
-    loadStatus();
+  function renderSteps() {
+    if (!STATUS || !signedIn) return;
+    const s = STATUS, words = ((GK && GK.privacy && GK.privacy.extra_words) || []).length;
+    const allowed = ((STATE && STATE.keys && STATE.keys.approved) || []).filter(k => k.cloud).length;
+    const limits = ((BUD && BUD.limits) || []).length;
+    const steps = [
+      [!!s.admin_key_set, 'Admin key', s.admin_key_set ? 'set' : 'set PROXY_ADMIN_KEY in .env and restart the proxy', null, true],
+      [!!s.encryption, 'Encryption', s.encryption ? 'working' : (s.encryption_problem || 'not working') + '. Set it in .env and restart the proxy', null, true],
+      [!!(GK && GK.gatekeeper && GK.gatekeeper.model), 'Local model that checks for names', GK && GK.gatekeeper && GK.gatekeeper.model ? 'using "' + GK.gatekeeper.model + '"' : 'none: only patterns are checked', 'privacy', true],
+      [words > 0, 'Words to always hide', words ? `${words} word${words > 1 ? 's' : ''} added` : 'add your family name and street', 'privacy', false],
+      [ACC.some(a => a.enabled), 'Cloud account', ACC.length ? ACC.length + ' added' : 'add a provider key', 'accounts', true],
+      [limits > 0, 'Spending limit', limits ? limits + ' set' : 'without one, cloud spend is not capped', 'accounts', false],
+      [allowed > 0, 'Clients allowed to use the cloud', allowed ? allowed + ' allowed' : 'none yet', 'activity', true]];
+    Live.list($('#steps'), ul => steps.forEach(([done, title, note, tab, needed]) => {
+      const li = el('li', done ? 'done' : needed ? 'todo' : ''); li.appendChild(el('span', 'mark', done ? '✓' : needed ? '!' : '○'));
+      const tx = el('div', 'txt'); tx.appendChild(el('b', null, title)); tx.appendChild(el('span', 'ink2', ' · ' + note + (!done && !needed ? ' (recommended)' : ''))); li.appendChild(tx);
+      if (tab) { const b = el('button', 'small', done ? 'Change' : 'Set up'); b.setAttribute('aria-label', (done ? 'Change: ' : 'Set up: ') + title); b.addEventListener('click', () => openTab(tab, true)); li.appendChild(b); }
+      if (title === 'Admin key' && done) {
+        const all = el('button', 'small', 'Sign out everywhere'); all.title = 'Ends every sign-in, on all browsers and devices'; li.appendChild(all);
+        all.addEventListener('click', async () => { if (!confirm('Sign out on all browsers and devices? Everybody needs the admin key again.')) return; await api('/api/logout', { everywhere: true }); Live.tell('auth'); showSignIn(); });
+      }
+      ul.appendChild(Live.row(li, title, [done, note]));
+    }));
+    const open = steps.filter(x => !x[0] && x[4]).length, bd = document.querySelector('#tabs [data-to="overview"] .badge');
+    if (bd) { bd.hidden = !open; bd.textContent = open; bd.title = open + ' steps left'; }
+  }
+
+  // ---------------------------------------------------------------- tabs
+  const TABS = [['overview', 'Overview', 'status switch on off encryption vault admin key claude code setup'],
+    ['accounts', 'Accounts and budgets', 'provider openai anthropic deepseek openrouter api key base url limit spend cost dollars tokens'],
+    ['models', 'Cloud models', 'price context categories order cloud-best'],
+    ['trust', 'Models and trust', 'trust level trusted limited zero data retention lowest key category note good for price facts task'],
+    ['privacy', 'Privacy', 'gatekeeper hide words names password secret email phone ip card iban fallback timeout vision images keep local'],
+    ['test', 'Test privacy', 'preview self-test try sample'],
+    ['activity', 'Activity and clients', 'log sent record request allowed keys clients'],
+    ['sharing', 'Sharing', 'home assistant mqtt broker grafana prometheus statistics figures stream sensors machine names key'],
+    ['history', 'Export and import', 'backup restore vault history statistics logs file download upload move update']];
+  let tab = '';
+  function openTab(name, jump) {
+    if (!TABS.some(t => t[0] === name)) name = 'overview';
+    tab = name;
+    document.querySelectorAll('main > section').forEach(s => { s.hidden = s.dataset.tab !== name; });
+    document.querySelectorAll('#tabs button').forEach(b => { if (b.dataset.to === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    const at = document.querySelector('#tabs [aria-current]'); if (at) at.parentNode.scrollLeft = at.offsetLeft - at.parentNode.offsetLeft - 16;
+    if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+    if (jump) window.scrollTo(0, 0);
+  }
+  TABS.forEach(([id, name]) => {
+    const b = el('button'); b.type = 'button'; b.dataset.to = id; b.appendChild(el('span', null, name));
+    const bd = el('span', 'badge'); bd.hidden = true; b.appendChild(bd); b.addEventListener('click', () => openTab(id, true)); $('#tabs').appendChild(b);
   });
-  $('#ccOn').addEventListener('change', async () => {
-    const r = await api('/api/cloud/gatekeeper', { claude_code: { enabled: $('#ccOn').checked } });
-    say('#stMsg', r.ok ? 'Saved.' : errOf(r, 'Could not save'), r.ok); loadStatus(); loadModels();
+  window.addEventListener('hashchange', () => openTab(location.hash.slice(1), true));
+  openTab(location.hash.slice(1));
+  // Typing filters the tabs; Enter opens the first match and points at the setting itself.
+  function tabText(id) { return [...document.querySelectorAll(`main > section[data-tab="${id}"]`)].map(s => s.textContent).join(' ').toLowerCase(); }
+  $('#find').addEventListener('input', () => {
+    const q = $('#find').value.trim().toLowerCase();
+    TABS.forEach(([id, name, words]) => { document.querySelector(`#tabs [data-to="${id}"]`).style.display = !q || (name + ' ' + words).toLowerCase().includes(q) || tabText(id).includes(q) ? '' : 'none'; });
   });
+  $('#find').addEventListener('keydown', e => {
+    if (e.key === 'Escape') { $('#find').value = ''; $('#find').dispatchEvent(new Event('input')); return; }
+    const q = $('#find').value.trim().toLowerCase(); if (e.key !== 'Enter' || !q) return;
+    const first = [...document.querySelectorAll('#tabs button')].find(b => b.style.display !== 'none'); if (!first) return;
+    openTab(first.dataset.to, true);
+    const at = [...document.querySelectorAll(`main > section[data-tab="${first.dataset.to}"] :is(h2, h3, label, summary)`)].find(x => x.textContent.toLowerCase().includes(q));
+    if (at) { const d = at.closest('details'); if (d) d.open = true; at.scrollIntoView({ block: 'center' }); at.classList.add('hit-setting'); setTimeout(() => at.classList.remove('hit-setting'), 2000); }
+  });
+
+  $('#cloudOn').addEventListener('change', () => { const on = $('#cloudOn').checked; act('#stMsg', () => api('/api/cloud/enable', { enabled: on }), on ? 'Cloud models switched on.' : 'Cloud models switched off.'); });
+  $('#ccOn').addEventListener('change', () => { const on = $('#ccOn').checked; act('#stMsg', () => api('/api/cloud/gatekeeper', { claude_code: { enabled: on } }), 'Saved.'); });
 
   // ---------------------------------------------------------------- 2. accounts
   const ST_LABEL = { healthy: ['on', 'healthy'], cooldown: ['wait', 'cooling down'], empty: ['off', 'out of credit'], empty_recheck: ['wait', 'out of credit, will re-check'], broken: ['off', 'failing'], half_open: ['wait', 'failing, will retry'], disabled: ['off', 'disabled by the provider'] };
+  const newKeys = new Set();                                    // accounts whose form for another key is open
   function renderAccounts() {
-    const body = $('#accBody'); body.textContent = '';
     const L = ['Account', 'Status', '>Spend this month', 'On', ''];
-    if (!ACC.length) emptyRow(body, 5, 'No accounts yet. Add one below.');
-    ACC.forEach(a => {
-      const n = el('div', 'wrapname'); n.appendChild(el('b', null, a.label || a.id)); n.appendChild(el('span', 'tag', provName(a.provider)));
+    Live.list($('#accBody'), body => { if (!ACC.length) emptyRow(body, 5, 'No accounts yet. Add one below.'); ACC.forEach(a => {
+      const n = el('div', 'wrapname'); n.appendChild(el('b', null, a.label || a.id)); n.append(' ', el('span', 'tag', provName(a.provider)));
       n.appendChild(el('div', 'muted', 'key ' + (a.key_hint || '…') + (a.base_url ? ' · ' + a.base_url : '')));
       const st = el('div'); const sl = ST_LABEL[a.status] || ['', a.status || '?'];
-      const line = el('span'); line.appendChild(el('span', 'dot ' + (a.enabled ? sl[0] : ''))); line.appendChild(document.createTextNode(a.enabled ? sl[1] : 'switched off (' + sl[1] + ')')); st.appendChild(line);
+      st.appendChild(state(a.enabled ? sl[0] : '', a.enabled ? sl[1] : 'switched off (' + sl[1] + ')'));
       const extra = [a.status_reason, a.cooldown_until ? 'until ' + localTime(a.cooldown_until) : ''].filter(Boolean).join(' · ');
       if (extra) st.appendChild(el('div', 'muted wrapname', extra));
       const sp = a.spend_period; const spend = sp ? `${money(sp.usd)} · ${compact(sp.tokens)} tok · ${compact(sp.requests)} req` : '–';
-      const on = toggle(a.enabled, 'Use ' + (a.label || a.id), async v => { const r = await api('/api/cloud/accounts/update', { id: a.id, enabled: v }); say('#accMsg', r.ok ? `${a.label}: ${v ? 'on' : 'off'}.` : errOf(r), r.ok); loadAccounts(); loadStatus(); });
+      const on = toggle(a.enabled, 'Use ' + (a.label || a.id), v => act('#accMsg', () => api('/api/cloud/accounts/update', { id: a.id, enabled: v }), `${a.label}: ${v ? 'on' : 'off'}.`));
       const box = el('div', 'stack'); const acts = el('div', 'acts'); box.appendChild(acts);
       const test = el('button', 'small', 'Test');
       test.addEventListener('click', async () => {
-        test.disabled = true; say('#accMsg', `Testing ${a.label}…`, true);
-        const r = await api('/api/cloud/accounts/test', { id: a.id }); test.disabled = false;
-        const d = r.data || {};
+        say('#accMsg', `Testing ${a.label}…`, true);
+        const r = await act(null, () => api('/api/cloud/accounts/test', { id: a.id }), '', { apart: true }), d = r.data || {};
         if (r.ok) {
           const bal = d.balance;
           const bt = bal == null ? '' : typeof bal === 'object' ? Object.entries(bal).map(([k, v]) => `${k} ${v}`).join(', ') : String(bal);
           say('#accMsg', `${a.label}: works` + (bt ? ` · balance ${bt}` : '') + (d.message ? ` · ${d.message}` : '') + '.', true);
         } else say('#accMsg', `${a.label}: ${errOf(r, 'test failed')}`);
-        loadAccounts();
       });
       const reset = el('button', 'small', 'Reset'); reset.title = 'Mark healthy again (after a top-up or fixed key)';
-      reset.addEventListener('click', async () => { const r = await api('/api/cloud/accounts/update', { id: a.id, reset: true }); say('#accMsg', r.ok ? `${a.label}: reset to healthy.` : errOf(r), r.ok); loadAccounts(); });
+      reset.addEventListener('click', () => act('#accMsg', () => api('/api/cloud/accounts/update', { id: a.id, reset: true }), `${a.label}: reset to healthy.`));
       const rep = el('button', 'small', 'Replace key');
-      rep.addEventListener('click', () => {
-        if (box.querySelector('.inl')) return;
+      rep.addEventListener('click', () => { newKeys.add(a.id); renderAccounts(); setTimeout(() => { const n = Live.find($('#accBody'), a.id), i = n && n.querySelector('.inl input'); if (i) i.focus(); }, 20); });
+      if (newKeys.has(a.id)) {
         const f = el('div', 'inl'); const i = el('input'); i.type = 'password'; i.autocomplete = 'off'; i.placeholder = 'new API key'; i.setAttribute('aria-label', 'New API key for ' + a.label);
         const ok = el('button', 'small', 'Save key'), no = el('button', 'small', 'Cancel');
-        ok.addEventListener('click', async () => { if (!i.value.trim()) { i.focus(); return; } const r = await api('/api/cloud/accounts/update', { id: a.id, api_key: i.value.trim() }); i.value = ''; say('#accMsg', r.ok ? `${a.label}: key replaced. Use Test to check it.` : errOf(r), r.ok); loadAccounts(); });
-        no.addEventListener('click', () => f.remove());
-        f.appendChild(i); f.appendChild(ok); f.appendChild(no); box.appendChild(f); i.focus();
-      });
+        const done = () => { newKeys.delete(a.id); Live.saved(f); };
+        ok.addEventListener('click', () => { const k = i.value.trim(); if (!k) { i.focus(); return; } act('#accMsg', async () => { const r = await api('/api/cloud/accounts/update', { id: a.id, api_key: k }); if (r.ok) done(); return r; }, `${a.label}: key replaced. Use Test to check it.`); });
+        no.addEventListener('click', () => { done(); renderAccounts(); });
+        f.appendChild(i); f.appendChild(ok); f.appendChild(no); box.appendChild(f);
+      }
       const rm = el('button', 'small danger', 'Remove');
-      rm.addEventListener('click', async () => { if (!confirm(`Remove the account "${a.label}"? Its stored key is deleted.`)) return; const r = await api('/api/cloud/accounts', { id: a.id }, 'DELETE'); say('#accMsg', r.ok ? 'Removed.' : errOf(r), r.ok); loadAccounts(); loadModels(); loadStatus(); });
+      rm.addEventListener('click', () => { if (confirm(`Remove the account "${a.label}"? Its stored key is deleted.`)) act('#accMsg', () => api('/api/cloud/accounts', { id: a.id }, 'DELETE'), 'Removed.'); });
       [test, reset, rep, rm].forEach(b => acts.appendChild(b));
-      body.appendChild(trow(L, [n, st, spend, on, box], a.enabled ? '' : 'off'));
-    });
-    const sel = $('#aProv'); const cur = sel.value; sel.textContent = '';
-    Object.entries(PROVIDERS).forEach(([k, v]) => { const o = el('option', null, v); o.value = k; sel.appendChild(o); });
-    if (cur && PROVIDERS[cur]) sel.value = cur;
-    provChanged();
+      body.appendChild(Live.row(trow(L, [n, st, spend, on, box], a.enabled ? '' : 'off'), a.id, [a.label, a.enabled, a.key_hint, a.base_url, a.status]));
+    }); });
+    $('#aProv')._after = provChanged; Live.options($('#aProv'), Object.entries(PROVIDERS));
   }
   function provChanged() { const cc = $('#aProv').value === 'claude_code'; $('#aKeyLbl').textContent = cc ? 'Token (from claude setup-token)' : 'API key'; }
   $('#aProv').addEventListener('change', provChanged);
   $('#aAdd').addEventListener('click', async () => {
     const provider = $('#aProv').value, key = $('#aKey').value.trim();
     if (!key) { say('#aMsg', 'Paste the API key.'); return; }
-    const r = await api('/api/cloud/accounts', { provider, label: $('#aLabel').value.trim() || provName(provider), api_key: key, base_url: $('#aBase').value.trim() || null });
-    if (!r.ok) { say('#aMsg', errOf(r, 'Could not add')); return; }
-    $('#aKey').value = ''; $('#aLabel').value = ''; $('#aBase').value = '';
-    say('#aMsg', 'Added. Use Test to check the key.', true); loadAccounts(); loadModels(); loadStatus();
+    const b = { provider, label: $('#aLabel').value.trim() || provName(provider), api_key: key, base_url: $('#aBase').value.trim() || null };
+    act('#aMsg', async () => { const r = await api('/api/cloud/accounts', b); if (r.ok) { $('#aKey').value = ''; $('#aLabel').value = ''; $('#aBase').value = ''; } return r; }, 'Added. Use Test to check the key.');
   });
 
   // ---------------------------------------------------------------- 3. models
@@ -594,21 +665,19 @@
     if (M.source && /^https?:\/\//.test(M.source)) { const a = el('a', null, M.source.replace(/^https?:\/\/(www\.)?/, '').split('/')[0]); a.href = M.source; a.target = '_blank'; a.rel = 'noopener'; a.title = M.source; src.appendChild(a); }
     else src.appendChild(document.createTextNode(M.source || 'the built-in list'));
     src.appendChild(document.createTextNode(`, updated ${M.updated || 'unknown'}. Edit a price and press Save; switch a model off so it is never used.`));
-    const body = $('#cmBody'); body.textContent = '';
     const L = ['Model', 'Providers', '>Price in / out', '>Context', 'Account order', 'On'];
-    if (!M.models.length) { emptyRow(body, 6, 'No cloud models in the price list.'); return; }
-    M.models.forEach(m => {
+    Live.list($('#cmBody'), body => { if (!M.models.length) emptyRow(body, 6, 'No cloud models in the price list.'); M.models.forEach(m => {
       const on = m.enabled !== false;
       const n = el('div', 'wrapname'); n.appendChild(el('code', null, m.name));
-      if (m.vision) n.appendChild(el('span', 'tag', 'images')); if (m.reasoning) n.appendChild(el('span', 'tag', 'reasoning'));
-      const pv = el('div'); Object.entries(m.providers || {}).forEach(([p, id]) => { const t = el('span', 'tag', provName(p).split(' (')[0]); t.title = 'model id there: ' + id; t.style.marginLeft = '0'; t.style.marginRight = '4px'; pv.appendChild(t); });
+      if (m.vision) n.append(' ', el('span', 'tag', 'images')); if (m.reasoning) n.append(' ', el('span', 'tag', 'reasoning'));
+      const pv = el('div'); Object.entries(m.providers || {}).forEach(([p, id]) => { const t = el('span', 'tag', provName(p).split(' (')[0]); t.title = 'model id there: ' + id; pv.append(' ', t); });
       const pr = m.price || {};
       const pin = el('div', 'pricein');
       const iIn = el('input'); iIn.type = 'number'; iIn.step = 'any'; iIn.min = '0'; iIn.value = pr.in != null ? pr.in : ''; iIn.setAttribute('aria-label', 'Input price for ' + m.name);
       const iOut = el('input'); iOut.type = 'number'; iOut.step = 'any'; iOut.min = '0'; iOut.value = pr.out != null ? pr.out : ''; iOut.setAttribute('aria-label', 'Output price for ' + m.name);
       const sv = el('button', 'small', 'Save'); sv.disabled = true;
       const dirty = () => { sv.disabled = false; }; iIn.addEventListener('input', dirty); iOut.addEventListener('input', dirty);
-      sv.addEventListener('click', async () => { const r = await api('/api/cloud/models/price', { model: m.name, price: { in: iIn.value, out: iOut.value } }); say('#cmMsg', r.ok ? `Price for ${m.name} saved.` : errOf(r), r.ok); loadModels(); });
+      sv.addEventListener('click', () => submitRow($('#cmBody'), m.name, '#cmMsg', o => api('/api/cloud/models/price', { model: m.name, price: { in: iIn.value, out: iOut.value } }, 'POST', o), `Price for ${m.name} saved.`));
       pin.appendChild(iIn); pin.appendChild(el('span', 'muted', '/')); pin.appendChild(iOut); pin.appendChild(sv);
       if (pr.above && pr.above.tokens) { const ab = el('div', 'muted', `above ${compact(pr.above.tokens)} tok: $${pr.above.in} / $${pr.above.out}`); ab.style.fontSize = '11px'; ab.style.width = '100%'; ab.style.textAlign = 'right'; pin.appendChild(ab); }
       if (m.price_source && /^https?:\/\//.test(m.price_source)) { const a = el('a', null, 'source'); a.href = m.price_source; a.target = '_blank'; a.rel = 'noopener'; a.style.fontSize = '11px'; pin.appendChild(a); }
@@ -616,67 +685,135 @@
       const accs = accountsFor(m); const ob = el('div', 'order'); const ids = accs.map(a => a.id);
       accs.forEach((a, i) => {
         if (i) ob.appendChild(el('span', 'arrow', '→'));
-        const c = el('span', 'chip'); c.appendChild(el('span', 'n', String(i + 1))); c.appendChild(el('span', 'dot ' + (a.enabled ? (ST_LABEL[a.status] || [''])[0] : ''))); c.appendChild(el('span', null, a.label));
+        const c = el('span', 'chip'); c.appendChild(state(a.enabled ? (ST_LABEL[a.status] || [''])[0] : '', a.label, i + 1));
         if (ids.length > 1) {
-          const l = el('button', null, '◀'); l.setAttribute('aria-label', 'Earlier'); l.disabled = i === 0;
-          const r = el('button', null, '▶'); r.setAttribute('aria-label', 'Later'); r.disabled = i === ids.length - 1;
-          const move = async d => { const o = ids.slice(); [o[i], o[i + d]] = [o[i + d], o[i]]; const res = await api('/api/cloud/models/order', { model: m.name, ids: o }); say('#cmMsg', res.ok ? `Order for ${m.name}: ${o.map(x => (ACC.find(a => a.id === x) || {}).label || x).join(' → ')}` : errOf(res), res.ok); loadModels(); };
-          l.addEventListener('click', () => move(-1)); r.addEventListener('click', () => move(1)); c.appendChild(l); c.appendChild(r);
+          const l = el('button', null, '◀'); l.setAttribute('aria-label', 'Earlier'); l.disabled = i === 0; l.dataset.keep = a.id + ' earlier';
+          const r = el('button', null, '▶'); r.setAttribute('aria-label', 'Later'); r.disabled = i === ids.length - 1; r.dataset.keep = a.id + ' later';
+          l.addEventListener('click', e => moveAccount(m.name, Live.again(e, 'order ' + m.name, a.id, -1), -1)); r.addEventListener('click', e => moveAccount(m.name, Live.again(e, 'order ' + m.name, a.id, 1), 1)); c.appendChild(l); c.appendChild(r);
         }
         ob.appendChild(c);
       });
       if (!accs.length) ob.appendChild(el('span', 'muted', 'no account for its providers'));
-      const tg = toggle(on, 'Use ' + m.name, async v => { const r = await api('/api/cloud/models/enable', { model: m.name, enabled: v }); say('#cmMsg', r.ok ? `${m.name}: ${v ? 'on' : 'off'}.` : errOf(r), r.ok); loadModels(); });
-      body.appendChild(trow(L, [n, pv, pin, ctx, ob, tg], on ? '' : 'off'));
-    });
+      const tg = toggle(on, 'Use ' + m.name, v => act('#cmMsg', () => api('/api/cloud/models/enable', { model: m.name, enabled: v }), `${m.name}: ${v ? 'on' : 'off'}.`));
+      body.appendChild(Live.row(trow(L, [n, pv, pin, ctx, ob, tg], on ? '' : 'off'), m.name, [on, pr.in, pr.out, ids]));
+    }); });
+  }
+  function moveAccount(name, id, by) {
+    const order = () => accountsFor(MODELS.models.find(m => m.name === name) || { name }).map(a => a.id);
+    act('#cmMsg', () => { const o = order(), i = o.indexOf(id), j = i + by; if (i < 0 || j < 0 || j >= o.length) return null; [o[i], o[j]] = [o[j], o[i]]; return api('/api/cloud/models/order', { model: name, ids: o }, 'POST', { seen: REV }); },
+      () => `Order for ${name}: ${order().map(x => (ACC.find(a => a.id === x) || {}).label || x).join(' → ')}`, { again: true });
   }
 
   // ---------------------------------------------------------------- 4. cloud categories
-  let ccDraft = [''], ccEditing = null;
+  let ccDraft = [''], ccEditing = null, ccTold = '';
   function renderCCats() {
-    const body = $('#ccatBody'); body.textContent = '';
     const L = ['Category', 'Models (in order)', 'Description', ''];
     const cats = Object.entries(MODELS.categories || {}).sort((a, b) => a[0].localeCompare(b[0]));
-    if (!cats.length) emptyRow(body, 4, 'No cloud categories yet.');
-    cats.forEach(([name, c]) => {
+    Live.list($('#ccatBody'), body => { if (!cats.length) emptyRow(body, 4, 'No cloud categories yet.'); cats.forEach(([name, c]) => {
       const ms = el('div', 'order'); (c.models || []).forEach((m, i) => { if (i) ms.appendChild(el('span', 'arrow', '→')); const x = el('span', 'chip', m); x.style.paddingRight = '10px'; ms.appendChild(x); });
       const box = el('div', 'acts');
-      const ed = el('button', 'small', 'Edit'); ed.addEventListener('click', () => editCC(name, c));
-      const rm = el('button', 'small danger', 'Delete'); rm.addEventListener('click', async () => { if (!confirm(`Delete cloud category "${name}"? Apps asking for it get "model not found".`)) return; const r = await api('/api/cloud/categories', { name }, 'DELETE'); say('#ccMsg', r.ok ? 'Deleted.' : errOf(r), r.ok); loadModels(); });
+      const ed = el('button', 'small', 'Edit'); ed.addEventListener('click', () => editCC(name));
+      const rm = el('button', 'small danger', 'Delete'); rm.addEventListener('click', () => { if (confirm(`Delete cloud category "${name}"? Apps asking for it get "model not found".`)) act('#ccMsg', () => api('/api/cloud/categories', { name }, 'DELETE'), 'Deleted.'); });
       box.appendChild(ed); box.appendChild(rm);
-      body.appendChild(trow(L, [el('code', null, name), ms, c.description || '', box]));
-    });
+      body.appendChild(Live.row(trow(L, [el('code', null, name), ms, c.description || '', box]), name, c));
+    }); });
     renderCCModels();
   }
-  function editCC(name, c) {
-    ccEditing = name; $('#ccatTitle').textContent = name ? `Edit cloud category "${name}"` : 'Add a cloud category';
-    $('#ccName').value = name || ''; $('#ccName').disabled = !!name; $('#ccDesc').value = c ? c.description || '' : '';
-    ccDraft = c ? (c.models || []).slice() : ['']; renderCCModels(); say('#ccMsg', '');
-    if (name) $('#ccatForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
+  const ccValue = name => { const c = name != null && (MODELS.categories || {})[name]; return c ? { name, models: (c.models || []).slice(), description: c.description || '' } : null; };
+  const ccForm = Live.form({
+    root: () => $('#ccatForm'), at: () => $('#ccatForm .formgrid'), read: () => ({ name: $('#ccName').value.trim(), models: ccDraft.slice(), description: $('#ccDesc').value.trim() }),
+    write: v => {
+      ccEditing = v ? v.name : null; $('#ccatTitle').textContent = v ? `Edit cloud category "${v.name}"` : 'Add a cloud category';
+      $('#ccName').value = v ? v.name : ''; $('#ccName').disabled = !!v; $('#ccDesc').value = v ? v.description : ''; ccDraft = v ? v.models.slice() : ['']; renderCCModels();
+    }
+  });
+  function editCC(name) { say('#ccMsg', ''); ccForm.set(ccValue(name), REV); if (name) $('#ccatForm').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
   function renderCCModels() {
-    const ol = $('#ccModels'); ol.textContent = ''; if (!ccDraft.length) ccDraft = [''];
     const names = cloudModelNames();
-    ccDraft.forEach((mid, i) => {
+    Live.list($('#ccModels'), ol => ccDraft.forEach((mid, i) => {
       const li = el('li'); li.appendChild(el('span', 'rank', String(i + 1)));
-      const sel = el('select'); sel.setAttribute('aria-label', 'Cloud model ' + (i + 1));
-      const none = el('option', null, '— choose a cloud model —'); none.value = ''; sel.appendChild(none);
-      names.concat(mid && !names.includes(mid) ? [mid] : []).forEach(x => { const o = el('option', null, x); o.value = x; sel.appendChild(o); });
-      sel.value = mid || ''; sel.addEventListener('change', () => { ccDraft[i] = sel.value; }); li.appendChild(sel);
-      const up = el('button', 'small', '↑'); up.disabled = i === 0; up.setAttribute('aria-label', 'Move up'); up.addEventListener('click', () => { [ccDraft[i - 1], ccDraft[i]] = [ccDraft[i], ccDraft[i - 1]]; renderCCModels(); });
-      const rm = el('button', 'small', '✕'); rm.setAttribute('aria-label', 'Remove'); rm.addEventListener('click', () => { ccDraft.splice(i, 1); renderCCModels(); });
+      li.appendChild(choose([['', '— choose a cloud model —']].concat(names.concat(mid && !names.includes(mid) ? [mid] : []).map(x => [x, x])), mid || '', 'Cloud model ' + (i + 1), v => { ccDraft[i] = v; renderCCModels(); }));
+      const up = el('button', 'small', '↑'); up.disabled = i === 0; up.setAttribute('aria-label', 'Move up'); up.addEventListener('click', e => { const n = Live.again(e, 'cc', i, -1); if (n < 1) return; [ccDraft[n - 1], ccDraft[n]] = [ccDraft[n], ccDraft[n - 1]]; renderCCModels(); });
+      const rm = el('button', 'small', '✕'); rm.setAttribute('aria-label', 'Remove'); rm.addEventListener('click', () => { ccDraft.splice(i, 1); if (!ccDraft.length) ccDraft = ['']; renderCCModels(); });
       li.appendChild(up); li.appendChild(rm); ol.appendChild(li);
-    });
+    }));
   }
   $('#ccAddModel').addEventListener('click', () => { ccDraft.push(''); renderCCModels(); });
-  $('#ccClear').addEventListener('click', () => editCC(null, null));
+  $('#ccClear').addEventListener('click', () => editCC(null));
   $('#ccSave').addEventListener('click', async () => {
-    const name = $('#ccName').value.trim(); if (!name) { say('#ccMsg', 'Enter a name.'); return; }
-    const models = ccDraft.filter(Boolean); if (!models.length) { say('#ccMsg', 'Pick at least one cloud model.'); return; }
-    const r = await api('/api/cloud/categories', { name, models, description: $('#ccDesc').value.trim() });
-    if (!r.ok) { say('#ccMsg', errOf(r, 'Could not save')); return; }
-    editCC(null, null); say('#ccMsg', 'Saved.', true); loadModels();
+    const v = ccForm.read(), name = v.name.toLowerCase(); if (!name) { say('#ccMsg', 'Enter a name.'); return; }
+    if (!v.models.some(Boolean)) { say('#ccMsg', 'Pick at least one cloud model.'); return; }
+    if (!ccEditing && (MODELS.categories || {})[name] && ccTold !== name) { ccTold = name; say('#ccMsg', `There is a cloud category "${name}" already. Press Save again to replace it with this.`); return; }
+    const r = await submit(ccForm, '#ccMsg', (x, o) => api('/api/cloud/categories', Object.assign(x, { models: x.models.filter(Boolean) }), 'POST', o), 'Saved.');
+    if (r.ok) { ccTold = ''; ccForm.set(null, REV); }
   });
+
+  // ---------------------------------------------------------------- 4b. models and trust
+  let FACTS = null;
+  const LEVEL = { trusted: ['trusted', 'good'], limited: ['limited', 'warn'], untrusted: ['not trusted', 'crit'] };
+  const levelPill = l => el('span', 'pill ' + LEVEL[l][1], LEVEL[l][0]);
+  function choose(options, value, label, onChange) {
+    const s = el('select'); s.setAttribute('aria-label', label); options.forEach(([v, t]) => { const o = el('option', null, t); o.value = v; s.appendChild(o); }); s.value = value;
+    if (onChange) s.addEventListener('change', () => onChange(s.value)); return s;
+  }
+  const trustDo = (url, body, msg, text) => act(msg, () => api(url, body), text);
+  function renderTrust() {
+    const F = FACTS, L = ['Place', 'Kind', 'Trust level'];
+    Live.list($('#trLevels'), lv => ['trusted', 'limited', 'untrusted'].forEach(l => { const li = el('li'); li.appendChild(levelPill(l)); li.appendChild(el('span', null, F.levels[l])); lv.appendChild(li); }));
+    Live.list($('#trPlaces'), P => {
+    if (!F.machines.length && !F.accounts.length) emptyRow(P, 3, 'No machines and no cloud accounts yet.');
+    F.machines.forEach(m => {
+      const n = el('div', 'wrapname', m.name); if (m.paused) n.append(' ', el('span', 'tag', 'paused')); if (m.internet) n.appendChild(el('div', 'offnote', 'Its address looks like one on the internet. If it isn\'t your own machine, set a lower level: requests to machines are not checked for private data.'));
+      P.appendChild(Live.row(trow(L, [n, 'machine', choose([['trusted', 'trusted'], ['limited', 'limited'], ['untrusted', 'not trusted']], m.trust, 'Trust level of ' + m.name, v => trustDo('/api/machines/settings', { id: m.id, trust: v }, '#trMsg', `${m.name}: ${LEVEL[v][0]}.`))]), m.id, [m.trust, m.paused, m.name]));
+    });
+    F.accounts.forEach(a => P.appendChild(Live.row(trow(L, [el('div', 'wrapname', a.label), 'cloud, ' + provName(a.provider).split(' (')[0],
+      choose([['untrusted', 'not trusted'], ['limited', 'limited']], a.trust, 'Trust level of ' + a.label, v => trustDo('/api/cloud/accounts/update', { id: a.id, trust: v }, '#trMsg', `${a.label}: ${LEVEL[v][0]}.`))]), a.id, [a.trust, a.label])));
+    });
+    const lowest = most => [['', 'any'], ['limited', 'limited or better']].concat(most ? [['trusted', 'only trusted']] : []);
+    Live.list($('#trKeys'), K => { if (!F.keys.length) emptyRow(K, 2, 'No approved keys yet. Create one on the dashboard.');
+    F.keys.forEach(k => K.appendChild(Live.row(trow(['Key', 'Lowest level'], [el('code', null, k.name), choose(lowest(true), k.min_trust, 'Lowest trust level for ' + k.name, v => trustDo('/api/keys/update', { id: k.id, min_trust: v }, '#trKeyMsg', `${k.name}: saved.`))]), k.id, [k.name, k.min_trust]))); });
+    Live.list($('#trCats'), C => { if (!F.categories.length) emptyRow(C, 2, 'No categories yet.');
+    F.categories.forEach(c => { const n = el('span'); n.appendChild(el('code', null, c.name)); if (c.cloud) n.append(' ', el('span', 'tag cloud', 'cloud'));
+      C.appendChild(Live.row(trow(['Category', 'Lowest level'], [n, choose(lowest(!c.cloud), c.min_trust, 'Lowest trust level for ' + c.name, v => trustDo(c.cloud ? '/api/cloud/categories/trust' : '/api/categories/trust', { name: c.name, min_trust: v }, '#trCatMsg', `${c.name}: saved.`))]), (c.cloud ? 'cloud ' : '') + c.name, c.min_trust)); }); });
+    Live.list($('#trModels'), M => { if (!F.models.length) M.appendChild(el('div', 'empty', 'Models appear here once a machine reports them.')); F.models.forEach(m => M.appendChild(Live.row(modelCard(m), m.id, [m.good_for, m.note, m.trust, m.price, m.off]))); });
+  }
+  let factSaid = {};                                            // what is said in the card of which model
+  const priceText = p => p && p.in != null ? `$${p.in} read, $${p.out} written, for a million tokens` : 'no price set';
+  function modelCard(m) {
+    const d = el('details', 'model'); d.dataset.id = m.id; d.dataset.form = '';
+    const sum = el('summary'), top = el('span', 'mtop'); top.appendChild(el('b', 'wrapname', m.id));
+    top.append(' ', el('span', 'tag' + (m.kind === 'cloud' ? ' cloud' : ''), m.kind === 'cloud' ? 'cloud' : m.kind === 'local' ? 'own machine' : 'no machine has it now'));
+    if (m.off) top.append(' ', el('span', 'tag', 'switched off')); if (m.trust) top.appendChild(levelPill(m.trust));
+    sum.appendChild(top); sum.appendChild(el('span', m.good_for ? 'ink2' : 'muted', m.good_for || 'Nothing written yet')); d.appendChild(sum);
+    const f = el('div', 'formgrid'), lab = (t, x, wide) => { const l = el('label', wide ? 'wide' : null, t); l.appendChild(x); f.appendChild(l); return x; };
+    const good = el('input'); good.maxLength = 200; good.value = m.good_for; good.placeholder = 'e.g. code, long texts, quick yes or no'; lab('Good for', good, true);
+    const note = el('textarea'); note.rows = 3; note.maxLength = 1000; note.value = m.note; note.placeholder = 'What else should somebody know who chooses it?'; lab('Note', note, true);
+    const level = lab('Trust', choose([['', 'as the place it runs on'], ['limited', 'limited at most'], ['untrusted', 'not trusted']], m.trust, 'Trust level of ' + m.id));
+    let pin = null, pout = null;
+    if (m.kind !== 'cloud') {
+      const num = v => { const i = el('input'); i.type = 'number'; i.min = '0'; i.step = 'any'; i.value = v == null ? '' : v; i.style.width = '100%'; return i; };
+      pin = lab('Price for reading ($ per 1M tokens)', num(m.price && m.price.in)); pout = lab('Price for writing ($ per 1M tokens)', num(m.price && m.price.out));
+    }
+    m.measured.forEach(x => {
+      const bits = [`${nf.format(x.requests)} request${x.requests === 1 ? '' : 's'}`]; if (x.errors) bits.push(`${nf.format(x.errors)} failed`);
+      if (x.wait_s != null) bits.push(`waits ${x.wait_s} s`); if (x.first_word_s != null) bits.push(`first word after ${x.first_word_s} s`);
+      if (x.read_tps != null) bits.push(`reads ${nf.format(Math.round(x.read_tps))} tokens/s`); if (x.write_tps != null) bits.push(`writes ${x.write_tps} tokens/s`);
+      const p = el('p', 'measured'); p.appendChild(el('b', null, x.place)); p.appendChild(document.createTextNode(', last 7 days: ' + bits.join(', '))); d.appendChild(p);
+    });
+    d.appendChild(f);
+    if (m.kind === 'cloud') { const p = el('p', 'ink2', priceText(m.price) + '. '); const b = el('button', 'link', 'Change it under Cloud models'); b.addEventListener('click', () => openTab('models', true)); p.appendChild(b); d.appendChild(p); }
+    Object.entries(m.kept_back).forEach(([k, why]) => d.appendChild(el('div', 'offnote', `Other programs don't get the ${k === 'note' ? 'note' : 'text under “Good for”'}: ${why}.`)));
+    const row = el('div', 'addform'), sv = el('button', 'primary', 'Save'), said = factSaid.id === m.id ? factSaid : {}, msg = el('div', 'msg' + (said.ok ? ' ok' : ''), said.text || ''); msg.setAttribute('aria-live', 'polite'); row.appendChild(sv); d.appendChild(row); d.appendChild(msg);
+    const box = $('#trModels'), tell = (text, ok) => { factSaid = { id: m.id, text, ok }; const n = Live.find(box, m.id), x = n && n.lastChild; if (x) { x.textContent = text; x.classList.toggle('ok', !!ok); } };
+    sv.addEventListener('click', async () => {
+      const b = { model: m.id, good_for: good.value, note: note.value, trust: level.value };
+      if (pin) { const a = pin.value.trim(), z = pout.value.trim(); if (!a !== !z) { tell('A price needs both parts. Enter 0 if one costs nothing.'); return; } b.price = a ? { in: +a, out: +z } : null; }
+      Live.upToDate(box); const now = Live.find(box, m.id); if (now && !Live.sure(now, tell)) return;
+      const r = await act(null, async () => { const x = await api('/api/models/facts', b, 'POST', { seen: REV }); if (x.ok) { factSaid = { id: m.id, text: 'Saved.', ok: true }; Live.saved(Live.find(box, m.id)); } return x; }, '', { again: () => { const x = Live.find(box, m.id); return !!x && !x._clash; } });
+      if (!r.ok) { const x = Live.find(box, m.id); if (x && x._clash) x._warned = true; tell(errOf(r)); }
+    });
+    return d;
+  }
 
   // ---------------------------------------------------------------- 5. budgets
   const unitFmt = (u, v) => u === 'usd' ? money(v) : compact(v) + ' tok';
@@ -688,11 +825,9 @@
       t.appendChild(el('div', 'value num', money(s.usd || 0)));
       t.appendChild(el('div', 'sub', `${compact(s.tokens || 0)} tokens · ${compact(s.requests || 0)} requests`)); tiles.appendChild(t);
     });
-    const body = $('#bBody'); body.textContent = '';
     const L = ['Applies to', 'Limit', 'Used', 'Resets', ''];
     const lim = BUD.limits || [];
-    if (!lim.length) emptyRow(body, 5, 'No limits. Without one, cloud spend is not capped.');
-    lim.forEach(l => {
+    Live.list($('#bBody'), body => { if (!lim.length) emptyRow(body, 5, 'No limits. Without one, cloud spend is not capped.'); lim.forEach(l => {
       const pct = l.pct || 0;
       const g = el('div', 'gcell'); const gauge = el('div', 'gauge' + (pct >= 100 ? ' red' : pct >= 80 ? ' amber' : '')); const fill = el('div'); fill.style.width = Math.min(100, Math.max(pct > 0 ? 2 : 0, pct)) + '%'; gauge.appendChild(fill);
       gauge.setAttribute('role', 'meter'); gauge.setAttribute('aria-valuenow', String(Math.round(pct))); gauge.setAttribute('aria-valuemin', '0'); gauge.setAttribute('aria-valuemax', '100'); gauge.setAttribute('aria-label', 'Budget used');
@@ -700,53 +835,79 @@
       g.appendChild(el('span', 'num ink2', `${unitFmt(l.unit, l.used || 0)} of ${unitFmt(l.unit, l.limit)} · ${Math.round(pct)}%` + (l.reserved ? ` · ${unitFmt(l.unit, l.reserved)} reserved` : '')));
       const resets = l.resets_at_ts ? localTime(l.resets_at_ts) : (l.resets_at || '–');
       const rm = el('button', 'small danger', 'Delete');
-      rm.addEventListener('click', async () => { if (!confirm('Delete this limit?')) return; const r = await api('/api/cloud/budgets', { id: l.id }, 'DELETE'); say('#bMsg', r.ok ? 'Deleted.' : errOf(r), r.ok); loadBudgets(); });
+      rm.addEventListener('click', () => { if (confirm('Delete this limit?')) act('#bMsg', () => api('/api/cloud/budgets', { id: l.id }, 'DELETE'), 'Deleted.'); });
       const acts = el('div', 'acts'); acts.appendChild(rm);
-      body.appendChild(trow(L, [l.scope === 'all' ? 'all cloud models' : l.scope, `${unitFmt(l.unit, l.limit)} per ${l.period}`, g, resets, acts]));
-    });
-    const sel = $('#bScope'); const cur = sel.value; sel.textContent = '';
-    const a = el('option', null, 'all cloud models'); a.value = 'all'; sel.appendChild(a);
-    cloudModelNames().forEach(n => { const o = el('option', null, n); o.value = n; sel.appendChild(o); });
-    sel.value = cur || 'all'; if (!sel.value) sel.value = 'all';
+      body.appendChild(Live.row(trow(L, [l.scope === 'all' ? 'all cloud models' : l.scope, `${unitFmt(l.unit, l.limit)} per ${l.period}`, g, resets, acts]), l.id, 1));
+    }); });
+    Live.options($('#bScope'), [['all', 'all cloud models']].concat(cloudModelNames().map(n => [n, n])));
   }
-  $('#bAdd').addEventListener('click', async () => {
+  $('#bAdd').addEventListener('click', () => {
     const v = parseFloat($('#bLimit').value); if (!(v > 0)) { say('#bMsg', 'Enter a limit above 0.'); return; }
-    const r = await api('/api/cloud/budgets', { scope: $('#bScope').value, unit: $('#bUnit').value, period: $('#bPeriod').value, limit: v });
-    if (!r.ok) { say('#bMsg', errOf(r, 'Could not add')); return; }
-    $('#bLimit').value = ''; say('#bMsg', 'Limit added.', true); loadBudgets();
+    const b = { scope: $('#bScope').value, unit: $('#bUnit').value, period: $('#bPeriod').value, limit: v };
+    act('#bMsg', async () => { const r = await api('/api/cloud/budgets', b); if (r.ok) $('#bLimit').value = ''; return r; }, 'Limit added.');
   });
 
   // ---------------------------------------------------------------- 6. gatekeeper
-  const CHECKS = [['structure', 'Values of secret-looking keys (password:, token=)'], ['entropy', 'Random-looking strings'], ['keep_local_private_keys', 'Private keys: keep the whole request local'], ['keep_local_ha_secrets', 'Home Assistant secrets.yaml: keep local']];
-  function renderGK() {
-    const g = GK.gatekeeper || {}, p = GK.privacy || {};
-    KINDS = GK.kinds || [];
+  const CHECKS = [['structure', 'Values of secret-looking keys (password:, token=)'], ['entropy', 'Random-looking strings'], ['protect_links', 'Never put a private value into a web address you did not mention'], ['keep_local_private_keys', 'Private keys: keep the whole request local'], ['keep_local_ha_secrets', 'Home Assistant secrets.yaml: keep local']];
+  const KIND_GROUPS = [
+    ['Passwords and keys', [['secret', 'Passwords and secrets', 'also PINs, tokens and random-looking strings'], ['api_key', 'API keys', 'OpenAI, GitHub, AWS and others'], ['jwt', 'Login tokens (JWT)', 'e.g. Home Assistant tokens'], ['private_key', 'Private keys', 'SSH and TLS keys'], ['url_credentials', 'Passwords in links', 'https://user:password@host'], ['wifi_psk', 'Wi-Fi passwords', '']]],
+    ['People and places', [['person', 'Names', 'found by the local model'], ['address', 'Street addresses', 'found by the local model'], ['email', 'Email addresses', ''], ['phone', 'Phone numbers', ''], ['gps', 'Map coordinates', ''], ['custom', 'Your always-hide words', 'also other identifying text']]],
+    ['Network and devices', [['ip', 'IP addresses', ''], ['mac', 'MAC addresses', ''], ['serial', 'Serial numbers', ''], ['structured', 'User names and network names', 'also your own server links']]],
+    ['Money', [['card', 'Card numbers', ''], ['iban', 'Bank accounts (IBAN)', '']]]];
+  function writeGK(v) {
+    const g = v.gatekeeper || {}, p = v.privacy || {};
+    KINDS = v.kinds || [];
     $('#gModel').value = g.model || ''; $('#gFallback').value = g.fallback || ''; $('#gTimeout').value = g.timeout != null ? g.timeout : '';
     $('#gRequired').checked = !!g.model_required; $('#gImages').checked = !!g.images; $('#gVision').value = g.vision_model || '';
-    $('#gKeep').value = GK.keep_local_category || '';
+    $('#gSecond').value = g.second_model || ''; $('#gSecondVision').value = g.second_vision_model || '';
+    $('#gKeep').value = v.keep_local_category || '';
     const kb = $('#gKinds'); kb.textContent = '';
-    KINDS.forEach(k => { const l = el('label'); const cb = el('input'); cb.type = 'checkbox'; cb.value = k; cb.checked = (p.kinds || {})[k] !== false; l.appendChild(cb); l.appendChild(document.createTextNode(k.replace(/_/g, ' '))); kb.appendChild(l); });
+    const known = KIND_GROUPS.flatMap(g => g[1].map(x => x[0]));
+    const groups = KIND_GROUPS.concat(KINDS.some(k => !known.includes(k)) ? [['Other', KINDS.filter(k => !known.includes(k)).map(k => [k, k.replace(/_/g, ' '), ''])]] : []);
+    groups.forEach(([title, items]) => {
+      const box = el('div', 'kgroup'); box.appendChild(el('h3', null, title)); const grid = el('div', 'kinds');
+      items.filter(x => KINDS.includes(x[0])).forEach(([k, name, hint]) => {
+        const l = el('label'), cb = el('input'), s = el('span'); cb.type = 'checkbox'; cb.value = k; cb.dataset.name = name; cb.checked = (p.kinds || {})[k] !== false;
+        s.appendChild(document.createTextNode(name)); if (hint) s.appendChild(el('small', null, hint)); l.appendChild(cb); l.appendChild(s); grid.appendChild(l);
+      });
+      box.appendChild(grid); kb.appendChild(box);
+    });
     const cbx = $('#gChecks'); cbx.textContent = '';
     CHECKS.forEach(([k, label]) => { if (!(k in p)) return; const l = el('label'); const cb = el('input'); cb.type = 'checkbox'; cb.dataset.k = k; cb.checked = !!p[k]; l.appendChild(cb); l.appendChild(document.createTextNode(label)); cbx.appendChild(l); });
     $('#gWords').value = (p.extra_words || []).join('\n'); $('#gKeys').value = (p.extra_secret_keys || []).join('\n');
+    $('#saveText').textContent = 'Unsaved privacy changes';
   }
   const lines = id => $(id).value.split('\n').map(s => s.trim()).filter(Boolean);
-  $('#gSave').addEventListener('click', async () => {
+  function gkForm() {
     const kinds = {}; document.querySelectorAll('#gKinds input').forEach(cb => { kinds[cb.value] = cb.checked; });
     const privacy = { kinds, extra_words: lines('#gWords'), extra_secret_keys: lines('#gKeys') };
     document.querySelectorAll('#gChecks input').forEach(cb => { privacy[cb.dataset.k] = cb.checked; });
     const t = parseInt($('#gTimeout').value, 10);
-    const body = { gatekeeper: { model: $('#gModel').value.trim(), fallback: $('#gFallback').value.trim(), model_required: $('#gRequired').checked, images: $('#gImages').checked, vision_model: $('#gVision').value.trim() }, privacy };
+    const body = { gatekeeper: { model: $('#gModel').value.trim(), fallback: $('#gFallback').value.trim(), model_required: $('#gRequired').checked, images: $('#gImages').checked, vision_model: $('#gVision').value.trim(),
+      second_model: $('#gSecond').value.trim(), second_vision_model: $('#gSecondVision').value.trim() }, privacy };
     if (t > 0) body.gatekeeper.timeout = t;
     if ($('#gKeep').value.trim()) body.keep_local_category = $('#gKeep').value.trim();
-    const r = await api('/api/cloud/gatekeeper', body);
-    say('#gMsg', r.ok ? 'Saved.' : errOf(r, 'Could not save'), r.ok); loadGK(); loadStatus();
-  });
-  async function loadLocalModels() {
-    const r = await api('/v1/models'); if (!r.ok || !r.data) return;
-    const dl = $('#localModels'); dl.textContent = '';
-    (r.data.data || []).filter(m => String(m.owned_by || '').startsWith('localllmproxy')).forEach(m => { const o = el('option'); o.value = m.id; if (m.owned_by === 'localllmproxy-category') o.label = 'category'; dl.appendChild(o); });
+    return body;
   }
+  const gkLive = Live.form({ root: () => document.querySelector('[data-tab="privacy"]'), at: () => $('#saveText'), read: gkForm, write: writeGK, changed: () => gkChanged() });
+  const gkDirty = () => gkLive.dirty();
+  function gkChanged() {
+    $('#savebar').hidden = !signedIn || !gkDirty();
+    const off = [...document.querySelectorAll('#gKinds input')].filter(cb => !cb.checked).map(cb => cb.dataset.name);
+    if (!$('#gModel').value.trim()) off.push('names and addresses (no checking model is set)');
+    $('#gOff').hidden = !off.length; $('#gOff').textContent = off.length ? 'Not hidden, sent as they are: ' + off.join(', ') + '.' : '';
+  }
+  document.querySelector('[data-tab="privacy"]').addEventListener('input', gkChanged);
+  $('#gDiscard').addEventListener('click', () => { gkLive.set(GK, REV); say('#gMsg', 'Changes discarded.', true); });
+  window.addEventListener('beforeunload', e => { if (signedIn && gkDirty()) e.preventDefault(); });
+  $('#gSave').addEventListener('click', async () => {
+    const btn = $('#gSave'); btn.disabled = true;
+    const r = await submit(gkLive, '#gMsg', (v, o) => api('/api/cloud/gatekeeper', v, 'POST', o), 'Saved.'); btn.disabled = false;
+    if (r.asked) $('#saveText').textContent = 'Not saved yet: this was changed elsewhere meanwhile. Press Save again to put yours in its place.';
+    else if (!r.ok) $('#saveText').textContent = gkLive._clash ? 'Not saved.' : 'Not saved: ' + errOf(r);
+    gkChanged();
+  });
+  function renderLocalModels() { Live.options($('#localModels'), (LOCALS || []).filter(m => String(m.owned_by || '').startsWith('localllmproxy')).map(m => [m.id, '', m.owned_by === 'localllmproxy-category' ? 'category' : ''])); }
 
   // ---------------------------------------------------------------- 7. preview
   function requestBox(obj) {
@@ -764,7 +925,7 @@
     say('#pMsg', payload.body ? 'Read as a JSON chat request.' : '', true);
     const d = r.data || {};
     const head = el('div', 'statusline'); head.appendChild(verdictPill(d.verdict)); head.firstChild.classList.add('big');
-    head.appendChild(el('span', 'ink2', d.verdict === 'kept_local' || d.verdict === 'keep_local' ? 'Would be answered by a local model' + (d.reason ? ': ' + d.reason : '.') : d.verdict === 'send' ? 'Nothing sensitive found; sent as it is.' : 'Hidden: ' + countsText(d.counts)));
+    head.appendChild(el('span', 'ink2', d.verdict === 'kept_local' || d.verdict === 'keep_local' ? 'Would be answered by a local model' + (d.reason ? ': ' + d.reason : '.') : d.verdict === 'send' || d.verdict === 'sent' ? 'Nothing sensitive found; sent as it is.' : 'Hidden: ' + countsText(d.counts)));
     out.appendChild(head);
     const f = d.findings || [];
     if (f.length) {
@@ -780,7 +941,7 @@
   // Report from selftest.run_selftest: {ok, ms, samples: [{id, title, file, expected_verdict, code, gatekeeper}],
   // code: summary, gatekeeper: summary | null}; summary = {planted, caught, partial, missed, false_positives,
   // verdicts_ok, samples, catch_rate, code_items, model_items, by_kind, false_positives_by_kind}.
-  const pctTxt = v => v == null ? '–' : Math.round(v * 100) + '%';
+  // Numbers of cases, never a percentage: "100%" of a few samples reads as if nothing could get through.
   function table(L, rows) {
     const t = el('table', 'rt'), th = el('thead'), hr = el('tr'); L.forEach(h => hr.appendChild(el('th', h.startsWith('>') ? 'r' : null, h.replace(/^[.>]/, '')))); th.appendChild(hr); t.appendChild(th);
     const tb = el('tbody'); rows.forEach(r => tb.appendChild(trow(L, r))); t.appendChild(tb); return t;
@@ -791,17 +952,17 @@
     out.appendChild(h3(title));
     const tiles = el('div', 'tiles'); tiles.style.gridTemplateColumns = 'repeat(auto-fit, minmax(140px, 1fr))';
     const tile = (label, value, sub) => { const t = el('div', 'tile'); t.appendChild(el('div', 'label', label)); t.appendChild(el('div', 'value num', value)); t.appendChild(el('div', 'sub', sub || '')); return t; };
-    tiles.appendChild(tile('Caught overall', pctTxt(sum.catch_rate), `${sum.caught} of ${sum.planted} planted values` + (sum.partial ? ` · ${sum.partial} partly` : '')));
+    tiles.appendChild(tile('Caught in the sample files', `${sum.caught} of ${sum.planted}`, 'planted values' + (sum.partial ? ` · ${sum.partial} partly` : '')));
     tiles.appendChild(tile('Missed', String(sum.missed), 'planted values that would have been sent'));
     tiles.appendChild(tile('False positives', String(sum.false_positives), 'harmless text hidden anyway'));
     tiles.appendChild(tile('Right verdict', `${sum.verdicts_ok} / ${sum.samples}`, 'send / anonymise / keep local'));
-    if (sum.code_items) tiles.appendChild(tile('Pattern-type values', pctTxt(sum.code_items.rate), `${sum.code_items.caught} of ${sum.code_items.planted} (keys, IPs, emails…)`));
-    if (sum.model_items) tiles.appendChild(tile('Model-type values', pctTxt(sum.model_items.rate), `${sum.model_items.caught} of ${sum.model_items.planted} (names, addresses…; need the model)`));
+    if (sum.code_items) tiles.appendChild(tile('Pattern-type values', `${sum.code_items.caught} of ${sum.code_items.planted}`, 'keys, IPs, emails…'));
+    if (sum.model_items) tiles.appendChild(tile('Model-type values', `${sum.model_items.caught} of ${sum.model_items.planted}`, 'names, addresses…; need the model'));
     out.appendChild(tiles);
     const fpk = sum.false_positives_by_kind || {};
     const kinds = Object.entries(sum.by_kind || {}).sort((a, b) => (b[1].missed || 0) - (a[1].missed || 0) || a[0].localeCompare(b[0]));
-    if (kinds.length) out.appendChild(table(['Kind', '>Planted', '>Caught', '>Partly', '>Missed', '>False positives', '>Catch rate'],
-      kinds.map(([k, x]) => [el('span', 'tag', k), String(x.planted || 0), String(x.caught || 0), String(x.partial || 0), String(x.missed || 0), String(fpk[k] || 0), x.planted ? pctTxt((x.caught || 0) / x.planted) : '–'])));
+    if (kinds.length) out.appendChild(table(['Kind', '>Planted', '>Caught', '>Partly', '>Missed', '>False positives'],
+      kinds.map(([k, x]) => [el('span', 'tag', k), String(x.planted || 0), String(x.caught || 0), String(x.partial || 0), String(x.missed || 0), String(fpk[k] || 0)])));
     const rows = (samples || []).filter(s => s[which]).map(s => {
       const r = s[which], n = el('div', 'wrapname'); n.appendChild(el('span', null, s.title || s.id)); if (s.file) n.appendChild(el('div', 'muted', s.file));
       const v = el('span'); v.style.whiteSpace = 'nowrap'; v.appendChild(verdictPill(r.verdict)); v.appendChild(document.createTextNode(r.verdict_ok ? ' ✓' : ` ✕ expected ${s.expected_verdict}`)); if (!r.verdict_ok) v.style.color = 'var(--crit)';
@@ -809,12 +970,33 @@
     });
     if (rows.length) out.appendChild(table(['Sample', 'Verdict', '>Caught', 'Missed', 'False positives'], rows));
   }
+  // The lasting test set (selftest.run_set): what is missed, per kind, with the examples.
+  function testSet(out, s) {
+    if (!s || !s.kinds) { if (s && s.error) out.appendChild(el('div', 'msg', s.error)); return; }
+    const model = s.missed_with_model != null, left = model ? s.missed_with_model : s.missed;
+    out.appendChild(h3('Test set: cases found in reviews'));
+    const line = el('p', 'sub', `${s.total} made-up leaks. The patterns alone miss ${s.missed}` + (model ? `, together with the model ${s.missed_with_model}.` : '. What is left for the model shows when the box “with the model” is ticked.')
+      + (s.gaps ? ` ${s.gaps} of the cases are known gaps of this version.` : '')
+      + ' These are the cases somebody thought of. Your own texts can hold others, so try them under Preview.');
+    out.appendChild(line);
+    const L = ['What', '>Cases', '>Missed by patterns'].concat(model ? ['>Missed with the model'] : []).concat(['Missed examples']);
+    out.appendChild(table(L, s.kinds.map(k => {
+      const ex = el('div', 'wrapname'); if (!k.examples.length) ex.appendChild(el('span', 'muted', 'none'));
+      k.examples.slice(0, 8).forEach(x => { const c = el('code', null, x.text); c.title = 'Would have been sent: ' + x.secret; const d = el('div'); d.appendChild(c); if (model) d.appendChild(el('span', 'muted', x.with_model ? ' missed by the model too' : ' found by the model')); if (x.gap) d.appendChild(el('span', 'muted', ' known gap')); ex.appendChild(d); });
+      if (k.examples.length > 8) ex.appendChild(el('span', 'muted', `and ${k.examples.length - 8} more`));
+      return [k.name, String(k.total), String(k.missed)].concat(model ? [String(k.missed_with_model)] : []).concat([ex]);
+    })));
+    const h = s.harmless; out.appendChild(el('p', 'sub', `Harmless texts changed for no reason: ${h.changed} of ${h.total}` + (h.with_model ? `, with the model ${h.with_model.changed} of ${h.with_model.total} tried` : '') + '.'));
+    h.examples.forEach(t => { const d = el('div'); d.appendChild(el('code', null, t)); out.appendChild(d); });
+    return left;
+  }
   function renderSelftest(d) {
     const out = $('#stOut'); out.textContent = '';
+    if (d && d.set) testSet(out, d.set);
     if (!d || !d.code) { out.appendChild(el('div', 'msg', (d && d.error) || 'No report.')); return; }
     if (d.ok === false && d.error) out.appendChild(el('div', 'msg', d.error));
-    selftestRun(out, d.code, d.samples, 'code', 'Patterns only (no model)');
-    if (d.gatekeeper) selftestRun(out, d.gatekeeper, d.samples, 'gatekeeper', 'Patterns + gatekeeper model');
+    selftestRun(out, d.code, d.samples, 'code', 'Sample files, patterns only (no model)');
+    if (d.gatekeeper) selftestRun(out, d.gatekeeper, d.samples, 'gatekeeper', 'Sample files, patterns + gatekeeper model');
     out.appendChild(el('div', 'muted', `Took ${d.ms != null ? (d.ms < 1000 ? d.ms + ' ms' : (d.ms / 1000).toFixed(1) + ' s') : '?'}. Values shown are made-up samples.`)).style.marginTop = '8px';
   }
   $('#stGo').addEventListener('click', async () => {
@@ -829,15 +1011,17 @@
   async function loadLog() {
     const r = await api('/api/cloud/log?limit=50'); if (!r.ok) return;
     const body = $('#logBody'); body.textContent = '';
-    const L = ['Time', 'Client', 'Model', 'Provider', 'Verdict', 'Hidden', '>Cost', ''];
+    const L = ['Time', 'Client', 'Model', 'Provider', 'Verdict', 'Changes or reason', '>Cost', ''];
     const E = (r.data && r.data.entries) || [];
-    if (!E.length) emptyRow(body, 8, 'Nothing has been sent to the cloud yet.');
+    if (!E.length) emptyRow(body, 8, 'No recent cloud decisions.');
     E.forEach(e => {
       const pv = el('span', 'wrapname', provName(e.provider || '–').split(' (')[0] + (e.account ? ' · ' + e.account : ''));
-      const v = el('button', 'small', 'View'); v.addEventListener('click', ev => { ev.stopPropagation(); showLog(e.id, tr); });
+      const local = e.verdict === 'kept_local';
+      const v = local ? null : el('button', 'small', 'View');
+      if (v) v.addEventListener('click', ev => { ev.stopPropagation(); showLog(e.id, tr); });
       const t = new Date(e.ts * 1000); const tt = el('span', null, t.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-      const tr = trow(L, [tt, e.client || '–', e.model || '–', pv, verdictPill(e.verdict), countsText(e.counts), e.cost_usd == null ? '–' : e.cost_usd < 0.01 && e.cost_usd > 0 ? '$' + e.cost_usd.toFixed(5) : money(e.cost_usd), v], 'click' + (logSel === e.id ? ' sel' : ''));
-      tr.addEventListener('click', () => showLog(e.id, tr));
+      const tr = trow(L, [tt, e.client || '–', e.model || '–', pv, verdictPill(e.verdict), local ? e.reason : countsText(e.counts), e.cost_usd == null ? '–' : e.cost_usd < 0.01 && e.cost_usd > 0 ? '$' + e.cost_usd.toFixed(5) : money(e.cost_usd), v], local ? '' : 'click' + (logSel === e.id ? ' sel' : ''));
+      if (!local) tr.addEventListener('click', () => showLog(e.id, tr));
       body.appendChild(tr);
     });
   }
@@ -858,35 +1042,304 @@
   }
   $('#logReload').addEventListener('click', loadLog);
 
+  // ---------------------------------------------------------------- 9b. trial mode
+  let TRIAL = null, trialSel = null;
+  const wouldPill = v => { const p = verdictPill(v); p.textContent = { sent: 'would go as it is', anonymised: 'would go with placeholders' }[v] || 'would stay local'; return p; };   // nothing was sent
+  const trialAsk = (b, done) => act('#tlMsg', () => api('/api/cloud/trial', b), done);
+  $('#tlOn').addEventListener('change', () => { const on = $('#tlOn').checked;
+    if (on && STATUS && STATUS.enabled && !confirm('Start trial mode? Cloud models are switched off for it: from now on local models answer.')) { $('#tlOn').checked = false; return; }
+    act('#stMsg', () => api('/api/cloud/trial', { on }), on ? 'Trial mode started. Nothing goes to the cloud.' : 'Trial mode ended.'); });
+  $('#tlLocal').addEventListener('change', () => { const local = $('#tlLocal').checked; trialAsk({ local }, local ? 'Requests to local models are checked too.' : 'Only requests for cloud models are checked.'); });
+  $('#tlClear').addEventListener('click', () => { if (confirm('Delete all records of trial mode?')) act('#tlMsg', () => api('/api/cloud/trial', {}, 'DELETE'), 'Deleted.'); });
+  $('#tlShow').addEventListener('click', () => openTab('activity', true));
+  function renderTrial() {
+    const t = TRIAL, n = t.summary || { checked: 0 }; const st = $('#tlState'); st.textContent = '';
+    st.appendChild(state(t.on ? 'on' : '', t.on ? 'Trial mode is on' + (t.waiting ? `, ${t.waiting} waiting for the check` : '') : 'Trial mode is off'));
+    $('#tlSum').textContent = n.checked ? `${n.checked} checked in ${t.days} days: ${n.sent} would have gone as they were, ${n.anonymised} with something hidden, ${n.kept_local} would have stayed local` + (t.missed ? `. ${t.missed} not checked: too busy` : '') : '';
+    $('#tlLocal').checked = !!t.local; $('#tlClear').hidden = !n.checked;
+    const L = ['Time', 'Client', 'Asked for', 'Verdict', 'Hidden or reason', ''], E = t.entries || [];
+    Live.list($('#tlBody'), body => {
+      if (!E.length) emptyRow(body, 6, t.on ? 'Nothing yet. Ask for a cloud model with an API key that is allowed the cloud.' : 'Nothing here. Switch trial mode on in Overview.');
+      E.forEach(e => {
+        const local = e.verdict === 'kept_local', v = local ? null : el('button', 'small', 'View');
+        const tr = trow(L, [when(e.ts), e.client || '–', (e.asked || '–') + (e.source === 'local' ? ' (local)' : ''), wouldPill(e.verdict), local ? e.reason || '–' : countsText(e.counts), v || el('span')], trialSel === e.id ? 'sel' : '');
+        if (v) { v.setAttribute('aria-label', 'View request ' + e.id); v.addEventListener('click', () => showTrial(e.id)); }
+        body.appendChild(Live.row(tr, 'tl' + e.id, [e.id]));
+      });
+    });
+    if (trialSel && !E.some(e => e.id === trialSel)) { trialSel = null; $('#tlDetail').textContent = ''; }
+  }
+  const when = ts => el('span', null, new Date(ts * 1000).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+  async function showTrial(id) {
+    trialSel = id; const box = $('#tlDetail'); box.textContent = '';
+    const r = await api('/api/cloud/trial?id=' + encodeURIComponent(id)), e = r.ok && r.data && (r.data.entries || [])[0];
+    if (!e || e.request == null) { box.appendChild(el('div', 'msg', e ? e.reason : errOf(r, 'Not found (records are kept 7 days)'))); return; }
+    const h = el('h3', null, `Request #${e.id} as it would have been sent`); h.style.cssText = 'font-size:13px;margin:14px 0 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap';
+    const close = el('button', 'small', 'Close'); close.addEventListener('click', () => { box.textContent = ''; trialSel = null; }); h.appendChild(close); box.appendChild(h);
+    const [pre, n] = requestBox(e.request);
+    box.appendChild(el('div', 'muted', n ? `${n} placeholder${n > 1 ? 's' : ''} highlighted.` : 'Nothing was hidden in this request.')); box.appendChild(pre);
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  // ---------------------------------------------------------------- 8b. requests that wait for a yes
+  let ASK = null; const askOpen = new Map();       // number of a request -> what would be sent, once it was opened
+  const askAnswer = (b, done) => act('#askMsg', () => api('/api/cloud/ask', b), done);
+  function askBox(w) {
+    const box = el('div', 'askbox'), head = el('div', 'statusline'); head.style.margin = '0';
+    head.append(el('b', null, w.client), el('span', null, `to ${w.models[0]}${w.models.length > 1 ? ` (or ${w.models.slice(1).join(', ')})` : ''}`), verdictPillOf(w.verdict));
+    const left = el('span', 'ink2'); left.dataset.until = w.until; head.appendChild(left); box.appendChild(head);
+    const hidden = countsText(w.counts); if (hidden && hidden !== '–') box.appendChild(el('p', 'ink2', 'Hidden in it: ' + hidden));
+    if (w.words.length) {
+      const p = el('p', 'askwords', 'Never sent before, and maybe a name. Press a word to always hide it: ');
+      w.words.forEach(t => { const b = el('button', 'small', t); b.setAttribute('aria-label', 'Always hide ' + t); b.addEventListener('click', () => askAnswer({ id: w.id, hide: t }, `${t} is always hidden from now on. The request is checked again.`)); p.append(b, ' '); });
+      box.appendChild(p);
+    }
+    const acts = el('div', 'acts'), put = (text, cls, answer, done) => { const b = el('button', cls, text); b.addEventListener('click', () => { askOpen.delete(w.id); askAnswer({ id: w.id, answer }, done); }); acts.appendChild(b); };
+    const see = el('button', 'small', askOpen.has(w.id) ? 'Close' : 'See all of it');
+    see.addEventListener('click', async () => {
+      if (askOpen.has(w.id)) askOpen.delete(w.id); else { const r = await api('/api/cloud/ask?id=' + w.id); if (!r.ok) { say('#askMsg', errOf(r)); return; } askOpen.set(w.id, r.data.request); }
+      Live.when(always, renderAsk);
+    });
+    acts.appendChild(see);
+    put('Send it', 'primary', 'send', 'On its way.'); put("Send, and don't ask again", 'small', 'always', `On its way. ${w.client} isn't asked about any more.`); put('Answer locally', 'small', 'local', 'A local model answers it. Nothing was sent.');
+    if (askOpen.has(w.id)) box.appendChild(requestBox(askOpen.get(w.id))[0]);
+    box.appendChild(acts); return box;
+  }
+  const verdictPillOf = v => { const p = verdictPill(v); p.textContent = v === 'anonymised' ? 'would go with placeholders' : 'would go as it is'; return p; };
+  const askTime = () => document.querySelectorAll('#askList [data-until]').forEach(e => { const s = Math.max(0, e.dataset.until - Date.now() / 1000 + askLag); e.textContent = s >= 90 ? `${Math.round(s / 60)} minutes left` : `${Math.round(s)} seconds left`; });
+  let askLag = 0; setInterval(askTime, 1000);      // the clock of the phone against that of the proxy
+  function renderAsk() {
+    const d = ASK, n = d.waiting.length; askLag = Date.now() / 1000 - d.now; $('#askCard').hidden = !n && !d.quiet.length;
+    [...askOpen.keys()].forEach(k => { if (!d.waiting.some(w => w.id === k)) askOpen.delete(k); });
+    const bd = document.querySelector('#tabs [data-to="activity"] .badge'); bd.hidden = !n; bd.textContent = n; bd.title = `${n} waiting for your approval`;
+    Live.list($('#askList'), box => {
+      d.waiting.forEach(w => box.appendChild(Live.row(askBox(w), 'ask' + w.id, [w.id, askOpen.has(w.id)])));
+      d.quiet.forEach(q => { const line = el('div', 'askbox'), acts = el('div', 'acts'); line.appendChild(el('p', null, `${q.client}: nobody answered in time. ${q.missed > 1 ? q.missed + ' requests were' : 'The request was'} answered by a local model, and until ${new Date(q.until * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} the next ones are too.`));
+        const a = el('button', 'primary', 'Ask me again'), b = el('button', 'small', "Don't ask, send"); a.addEventListener('click', () => askAnswer({ key: q.key, again: true }, 'The next request waits for you.')); b.addEventListener('click', () => askAnswer({ key: q.key, ask: false }, `${q.client} isn't asked about any more.`));
+        acts.append(a, b); line.appendChild(acts); box.appendChild(Live.row(line, 'quiet' + q.key, [q.missed])); });
+    });
+    askTime(); askForm.news({ new: d.new, minutes: d.minutes });
+  }
+  const askForm = Live.form({ root: () => $('#askSave').parentNode, at: () => $('#clMsg'), read: () => ({ new: $('#askNew').checked, minutes: Number($('#askMin').value) }), write: v => { $('#askNew').checked = v.new; $('#askMin').value = v.minutes; } });
+  $('#askSave').addEventListener('click', () => submit(askForm, '#clMsg', (v, o) => api('/api/cloud/ask', v, undefined, o), 'Saved.'));
+
+  // ---------------------------------------------------------------- 9a. words that left for the first time
+  let FIRSTS = null, fwLimit = 50;
+  const fwUrl = () => `/api/cloud/firsts?show=${$('#fwShow').value}&all=${$('#fwAll').checked ? 1 : 0}&limit=${fwLimit}&find=${encodeURIComponent($('#fwFind').value.trim())}`;
+  const FW_NOTE = { names: 'Words that nobody wrote in small letters. A name in small letters is under All words.', words: '', fields: 'Names of fields in data that programs sent. Always hide means: the value beside such a field is always replaced.' };
+  function renderFirsts() {
+    const d = FIRSTS, show = $('#fwShow').value, L = ['Word', 'First sent', 'Client', 'Model', ''], E = d.entries || [];
+    $('#fwNote').textContent = [FW_NOTE[show], d.missed ? `The words of ${d.missed} requests were not read: too busy.` : ''].filter(Boolean).join(' ');
+    [['names', 'Likely names'], ['words', 'All words'], ['fields', 'Field names']].forEach(([v, t]) => { $(`#fwShow option[value=${v}]`).textContent = d.new[v] ? `${t} (${d.new[v]} new)` : t; });
+    $('#fwSeen').hidden = !d.new.words && !d.new.fields; $('#fwMore').hidden = d.total <= E.length; $('#fwMore').textContent = `Show more (${d.total - E.length})`;
+    Live.list($('#fwBody'), body => {
+      if (!E.length) emptyRow(body, 5, $('#fwFind').value.trim() ? 'No such word.' : $('#fwAll').checked || !d.newest ? 'Nothing was sent in the last 7 days.' : 'Nothing new. You have looked at all of them.');
+      E.forEach(e => {
+        const a = el('div', 'acts'), h = el('button', 'small', 'Always hide'); h.setAttribute('aria-label', 'Always hide ' + e.text);
+        h.addEventListener('click', () => act('#fwMsg', () => api('/api/cloud/firsts', { hide: e.no }), e.kind === 'field' ? `The value of ${e.text} is always hidden from now on. You can change that under Privacy, Advanced.` : `${e.text} is always hidden from now on. You can change that under Privacy.`));
+        if (e.record) { const v = el('button', 'small', 'View'); v.setAttribute('aria-label', `View the request with ${e.text}`); v.addEventListener('click', () => e.trial ? showTrial(e.record) : showLog(e.record)); a.appendChild(v); }
+        a.appendChild(h); const t = el('div', 'wrapname'); t.appendChild(el('b', null, e.text)); if (e.trial) t.append(' ', el('span', 'tag', 'trial, not sent'));
+        body.appendChild(Live.row(trow(L, [t, when(e.first), e.client || '–', e.model || '–', a]), 'fw' + e.no, [e.no]));
+      });
+    });
+  }
+  const fwAgain = () => { fwLimit = 50; loadFirsts(); };
+  $('#fwShow').addEventListener('change', fwAgain); $('#fwAll').addEventListener('change', fwAgain);
+  let fwWait = null; $('#fwFind').addEventListener('input', () => { clearTimeout(fwWait); fwWait = setTimeout(fwAgain, 300); });
+  $('#fwMore').addEventListener('click', () => { fwLimit = Math.min(fwLimit + 200, 1000); loadFirsts(); });
+  $('#fwSeen').addEventListener('click', () => act('#fwMsg', () => api('/api/cloud/firsts', { seen: FIRSTS.newest }), 'The list begins anew with the next word.'));
+
   // ---------------------------------------------------------------- 10. clients
   function renderClients() {
     const K = (STATE && STATE.keys) || { approved: [] };
     const keys = (K.approved || []).filter(r => (r.kind || 'key') === 'key');
     const others = (K.approved || []).filter(r => (r.kind || 'key') !== 'key');
-    const body = $('#clBody'); body.textContent = '';
-    const L = ['Key', 'Kind', '>Requests', 'Last used', 'Cloud allowed'];
-    if (!keys.length) emptyRow(body, 5, 'No approved API keys. Create or approve one on the dashboard first.');
-    keys.forEach(r => {
-      const tg = toggle(r.cloud, 'Cloud allowed for ' + r.name, async v => {
-        const res = await api('/api/keys/update', { id: r.id, name: r.name, cloud: v });
-        say('#clMsg', res.ok ? `${r.name}: cloud ${v ? 'allowed' : 'not allowed'}.` : errOf(res), res.ok); loadState();
-      });
-      body.appendChild(trow(L, [el('code', null, r.name), r.created ? 'created' : 'key', String(r.requests || 0), agoOr(r.last_seen), tg]));
-    });
+    const L = ['Key', 'Kind', '>Requests', 'Last used', 'Cloud allowed', 'Asks first'];
+    Live.list($('#clBody'), body => { if (!keys.length) emptyRow(body, 6, 'No approved API keys. Create or approve one on the dashboard first.'); keys.forEach(r => {
+      const tg = toggle(r.cloud, 'Cloud allowed for ' + r.name, v => act('#clMsg', () => api('/api/keys/update', { id: r.id, cloud: v }), `${r.name}: cloud ${v ? 'allowed' : 'not allowed'}.`));
+      const first = el('span', 'asks'); if (r.cloud) { first.appendChild(toggle(r.ask_left, `${r.name} asks first`, v => act('#clMsg', () => api('/api/cloud/ask', { key: r.id, ask: v }), v ? `The next 3 requests of ${r.name} to the cloud wait for you.` : `${r.name} isn't asked about.`))); if (r.ask_left) first.appendChild(el('span', 'muted', ` ${r.ask_left} more`)); } else first.textContent = '–';
+      body.appendChild(Live.row(trow(L, [el('code', null, r.name), r.created ? 'created' : 'key', String(r.requests || 0), agoOr(r.last_seen), tg, first]), r.id, [r.name, r.cloud, r.ask_left]));
+    }); });
     $('#clNote').textContent = others.length ? `${others.length} client${others.length > 1 ? 's are' : ' is'} approved by name or IP only (${others.map(r => r.name).join(', ')}); give ${others.length > 1 ? 'them' : 'it'} a created key on the dashboard to allow the cloud.` : '';
   }
 
-  // ---------------------------------------------------------------- loading
-  async function loadStatus() { const r = await api('/api/cloud/status'); if (r.ok) { STATUS = r.data; renderStatus(); } else if (r.status !== 401) banner(errOf(r, 'Cloud status failed')); return r; }
-  async function loadAccounts(quiet) {
-    const r = await api('/api/cloud/accounts');
-    if (r.ok) { ACC = r.data.accounts || []; PROVIDERS = r.data.providers || PROVIDERS; } else { ACC = []; say('#accMsg', errOf(r, 'Accounts unavailable')); }
-    renderAccounts(); if (MODELS && !quiet) renderModels();
+  // ---------------------------------------------------------------- 11. sharing
+  let SHARE = null, PREV = null, prevPart = 'json';
+  const shareDo = (action, body, msg, text, method) => act(msg, () => api('/api/share/' + action, body, method), text);
+  const mqForm = Live.form({
+    root: () => $('#mqGo').closest('.card'), at: () => $('#mqMsg'),
+    read: () => ({ host: $('#mqHost').value.trim(), port: Number($('#mqPort').value), user: $('#mqUser').value.trim(), prefix: $('#mqPrefix').value.trim(), tls: $('#mqTls').checked, password: $('#mqPass').value }),
+    write: m => { $('#mqHost').value = m.host; $('#mqPort').value = m.port; $('#mqUser').value = m.user; $('#mqPrefix').value = m.prefix; $('#mqTls').checked = m.tls; $('#mqPass').value = ''; $('#mqPass').placeholder = m.has_password ? 'saved, type to change it' : ''; }
+  });
+  function renderShare() {
+    const s = SHARE, m = s.mqtt, st = s.mqtt_status;
+    $('#shOn').checked = s.enabled; $('#shOnText').textContent = s.enabled ? 'Sharing on' : 'Sharing off: nobody gets anything';
+    $('#shReaders').textContent = s.readers ? `${s.readers} program${s.readers > 1 ? 's' : ''} reading the live stream` : '';
+    $('#shProm').checked = s.prometheus;
+    [['#shUrl1', '/v1/stats'], ['#shUrl2', '/v1/stats/stream'], ['#shUrl3', '/metrics'], ['#shUrl4', '/v1/models/info']].forEach(([i, p]) => { $(i).textContent = location.origin + p; });
+    const { enabled, ...typed } = m; mqForm.news(typed, REV_OF.share);
+    const box = $('#mqState'); box.textContent = '';
+    const on = s.enabled && m.enabled;
+    box.appendChild(state(!on ? '' : st.state === 'connected' ? 'on' : 'off', !m.enabled ? 'Not used' : !s.enabled ? 'Waits until sharing is switched on above' : st.state === 'connected' ? `Connected, ${st.sensors} sensors` : 'Not connected' + (st.problem ? ': ' + st.problem : ', trying')));
+    if (st.still_there) box.appendChild(el('span', 'muted', ' · The sensors at the last broker are removed as soon as it answers.'));
+    $('#mqGo').textContent = m.enabled ? 'Save' : 'Connect'; $('#mqOff').hidden = !m.enabled;
+    Live.list($('#shKeys'), kb => { if (!s.keys.length) emptyRow(kb, 4, 'No keys yet.'); s.keys.forEach(k => {
+      const b = el('button', 'small danger', 'Delete');
+      b.addEventListener('click', () => { if (confirm(`Delete the key for ${k.name}? Whoever uses it gets nothing any more.`)) shareDo('keys', { id: k.id }, '#shKeyMsg', 'Deleted.', 'DELETE'); });
+      const a = el('div', 'acts'); a.appendChild(b); kb.appendChild(Live.row(trow(['Key for', 'Reads', 'Last used', ''], [k.name, k.for === 'models' ? 'facts about the models' : 'the figures', k.last_used ? ago(k.last_used) : 'not since the start', a]), k.id, k.name));
+    }); });
+    const nb = $('#shNames');
+    Live.list(nb, body => {
+      if (!s.machines.length) emptyRow(body, 4, 'No machines yet.');
+      s.machines.forEach(x => {
+        const inp = el('input'); inp.value = x.name; inp.maxLength = 60; inp.placeholder = 'e.g. Office Mac'; inp.setAttribute('aria-label', 'Name for sharing of ' + x.real);
+        const b = el('button', 'small', 'Save'); const go = () => submitRow(nb, x.id, '#shNameMsg', o => api('/api/share/names', { id: x.id, name: inp.value }, 'POST', o), 'Saved.');
+        b.addEventListener('click', go); inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+        const real = el('div', 'wrapname', x.real); if (x.paused) real.append(' ', el('span', 'tag', 'paused')); const a = el('div', 'acts'); a.appendChild(b); body.appendChild(Live.row(trow(['Machine', 'Others see', 'Name for sharing', ''], [real, x.shared_as, inp, a]), x.id, [x.name, x.shared_as, x.paused]));
+      });
+    });
   }
-  async function loadModels() { const r = await api('/api/cloud/models'); if (!r.ok) { say('#cmMsg', errOf(r)); return; } MODELS = r.data; renderModels(); renderCCats(); if (BUD) renderBudgets(); }
-  async function loadBudgets() { const r = await api('/api/cloud/budgets'); if (!r.ok) { say('#bMsg', errOf(r)); return; } BUD = r.data; renderBudgets(); }
-  async function loadGK() { const r = await api('/api/cloud/gatekeeper'); if (!r.ok) { say('#gMsg', errOf(r)); return; } GK = r.data; renderGK(); }
-  async function loadState() { const r = await api('/api/state'); if (!r.ok) return; STATE = r.data; renderClients(); }
+  $('#shOn').addEventListener('change', e => shareDo('settings', { enabled: e.target.checked }, '#shMsg', e.target.checked ? 'Sharing is on. Only programs with a key and the broker below get the figures.' : 'Sharing is off.'));
+  $('#shProm').addEventListener('change', e => shareDo('settings', { prometheus: e.target.checked }, '#shKeyMsg', e.target.checked ? 'Prometheus gets the figures, with a key.' : 'Off. The address answers as it did before, without a key.'));
+  $('#shKeyAdd').addEventListener('click', async () => {
+    const name = $('#shKeyName').value, r = await shareDo('keys', { name, for: $('#shKeySort').value }, '#shKeyMsg', '');
+    const box = $('#shNewKey'); box.textContent = ''; if (!r.ok) return;
+    $('#shKeyName').value = ''; const d = el('div', 'newkey'); d.appendChild(document.createTextNode(`Key for ${name}. Copy it now, it is shown only once: `)); d.appendChild(el('code', null, r.data.key)); box.appendChild(d);
+  });
+  $('#mqGo').addEventListener('click', () => submit(mqForm, '#mqMsg', (v, o) => {
+    const b = Object.assign({ enabled: true }, v); if (!v.password && b.user) delete b.password; return api('/api/share/mqtt', b, 'POST', o);
+  }, () => SHARE && SHARE.enabled ? 'Saved. The connection shows above in a moment.' : 'Saved. Switch sharing on above to connect.'));
+  $('#mqOff').addEventListener('click', () => shareDo('mqtt', { enabled: false }, '#mqMsg', 'Switched off. The sensors are removed from Home Assistant.'));
+  function renderPreview() {
+    const box = $('#shPrev'); box.textContent = ''; if (!PREV) return;
+    document.querySelectorAll('#shPrevSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.p === prevPart)));
+    const text = prevPart === 'json' || prevPart === 'models' ? JSON.stringify(PREV[prevPart], null, 2) : prevPart === 'prometheus' ? PREV.prometheus : PREV.mqtt.map(x => x.topic + '\n' + x.payload).join('\n\n');
+    box.appendChild(el('pre', 'req', text || 'Nothing yet.'));
+  }
+  async function loadPreview() { const r = await api('/api/share/preview'); if (!r.ok) { say('#shPrevMsg', errOf(r)); return; } say('#shPrevMsg', ''); PREV = r.data; $('#shPrevSeg').hidden = false; renderPreview(); }
+  $('#shPrevGo').addEventListener('click', loadPreview);
+  $('#shPrevSeg').addEventListener('click', e => { if (e.target.dataset.p) { prevPart = e.target.dataset.p; renderPreview(); } });
+
+  // ---------------------------------------------------------------- 12. export and import
+  function renderExport() {
+    const less = $('#exLess').checked, ul = $('#exHolds'); ul.textContent = '';
+    const holds = ['Every request: time, model, machine, tokens, waiting time, speed, cost and result', 'What cloud models cost, and which budget warnings were sent'];
+    (less ? holds.concat('Machines by their name for sharing or a number') : holds.concat('Who asked: names of API keys and clients, and their addresses in your network', 'Events: names of machines and keys, and why something stayed local', 'Error messages. A model server may quote a piece of a request in them')).forEach((x, i) => ul.appendChild(el('li', null, x)));
+    $('#exGo').href = '/api/export' + (less ? '?private=0' : '');
+    $('#exWarn').textContent = less ? 'With this file the statistics come back, but not who asked and what happened when.' : 'This file is private: keep it like a password, and don\'t send it to anybody.';
+  }
+  $('#exLess').addEventListener('change', renderExport); renderExport();
+  const TABLE_NAMES = { requests: 'Requests', events: 'Events', cloud_spend: 'Costs of cloud models', budget_alerts: 'Budget warnings' };
+  $('#imFile').addEventListener('change', async () => {
+    const f = $('#imFile').files[0], out = $('#imOut'); out.textContent = ''; if (!f) return;
+    say('#imMsg', 'Checking the file…', true);
+    let r, d = null;
+    try { r = await fetch('/api/import', { method: 'POST', headers: { 'Content-Type': 'application/gzip' }, body: f }); d = await r.json(); } catch (e) { say('#imMsg', 'The proxy did not answer. Nothing was changed.'); return; }
+    if (!r.ok) { say('#imMsg', (d.error && d.error.message) || d.error || 'This file can\'t be imported.'); return; }
+    say('#imMsg', '');
+    const x = d.file, day = t => t ? new Date(t * 1000).toLocaleDateString() : '–', q = x.tables.requests || {};
+    out.appendChild(el('p', null, `Made by ${x.made_by} on ${day(x.made_at)}. Requests from ${day(q.from)} to ${day(q.to)}. ${x.private ? 'It holds who asked, events and error messages.' : 'Without who asked, events and error messages.'}`));
+    const t = el('table', 'rt'), L = ['', '>In the file', '>New here', '>Here already', '>Too old']; const hd = el('thead'), tr = el('tr'); L.forEach(l => tr.appendChild(el('th', l.startsWith('>') ? 'r' : null, l.replace('>', '')))); hd.appendChild(tr); t.appendChild(hd);
+    const tb = el('tbody'); let fresh = 0, differs = 0, future = 0;
+    Object.entries(d.tables).forEach(([k, v]) => { fresh += v.new; differs += v.differs; future += v.future; tb.appendChild(trow(L, [TABLE_NAMES[k] || k, nf.format(v.in_file), nf.format(v.new), nf.format(v.there), nf.format(v.too_old)])); });
+    t.appendChild(tb); out.appendChild(t);
+    const notes = [];
+    if (Object.values(d.tables).some(v => v.too_old)) notes.push('The proxy keeps requests for 90 days and events for a year, so older ones are not added.');
+    if (differs) notes.push(`${nf.format(differs)} are here with other contents. They stay as they are here.`);
+    if (future) notes.push(`${nf.format(future)} lie in the future and are not added. Is the clock right?`);
+    if (notes.length) out.appendChild(el('div', 'note', notes.join(' ')));
+    if (!fresh) { say('#imMsg', 'Everything in this file is here already.', true); return; }
+    const b = el('button', 'primary', `Add ${nf.format(fresh)} records`), row = el('div', 'addform'); row.appendChild(b); out.appendChild(row);
+    b.addEventListener('click', async () => {
+      b.disabled = true; say('#imMsg', 'Adding…', true);
+      const a = await api('/api/import/apply', { id: d.id }); row.remove(); $('#imFile').value = '';
+      say('#imMsg', a.ok ? `Done: ${nf.format(Object.values(a.data.added).reduce((p, n) => p + n, 0))} records added. The database as it was before is in ${a.data.copy} in the data folder.` : errOf(a), a.ok);
+    });
+  });
+
+  // ---------------------------------------------------------------- 13. backup and restore
+  function renderBackup() {                                     // without a vault key there is nothing to encrypt it with
+    const can = STATUS.encryption; $('#bkGo').hidden = !can; ['#rsFile', '#rsKey', '#rsLook'].forEach(i => { $(i).disabled = !can; });
+    say('#bkMsg', can ? '' : `A backup is encrypted with the vault key. ${STATUS.encryption_problem || 'There is none'}: set one first (docs/CLOUD.md).`);
+  }
+  const asBase64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = no; r.readAsDataURL(f); });
+  $('#rsFile').addEventListener('change', () => { $('#rsOut').textContent = ''; say('#rsMsg', ''); if ($('#rsFile').files[0]) $('#rsLook').click(); });
+  $('#rsLook').addEventListener('click', async () => {
+    const f = $('#rsFile').files[0], out = $('#rsOut'); out.textContent = ''; if (!f) { say('#rsMsg', 'Choose the backup file first.'); return; }
+    if (f.size > 30 * 1024 * 1024) { say('#rsMsg', 'The file is too large for a backup of this proxy.'); return; }
+    say('#rsMsg', 'Opening the file…', true);
+    let data; try { data = await asBase64(f); } catch (e) { say('#rsMsg', 'The browser could not read the file.'); return; }
+    const r = await api('/api/restore/check', { file: data, vault_key: $('#rsKey').value });
+    if (!r.ok) { say('#rsMsg', errOf(r)); return; }
+    say('#rsMsg', ''); const d = r.data, a = d.in_file, b = d.here;
+    out.appendChild(el('p', null, `Made by ${d.made_by} on ${d.made_at ? new Date(d.made_at * 1000).toLocaleString() : 'an unknown day'}.`));
+    const list = x => x.length ? x.join(', ') : 'none', on = x => x ? 'on' : 'off', L = ['', 'In the backup', 'Here now'];
+    const t = el('table', 'rt'), hd = el('thead'), tr = el('tr'), tb = el('tbody'); L.forEach(l => tr.appendChild(el('th', null, l))); hd.appendChild(tr); t.append(hd, tb);
+    [['Machines', list(a.machines), list(b.machines)], ['API keys', list(a.api_keys), list(b.api_keys)], ['Cloud accounts', list(a.accounts), list(b.accounts)],
+      ['Categories', String(a.categories), String(b.categories)], ['Budgets', String(a.budgets), String(b.budgets)], ['Cloud models', on(a.cloud_on), on(b.cloud_on)], ['Trial mode', on(a.trial_on), on(b.trial_on)],
+      ['Sharing', on(a.sharing_on), on(b.sharing_on)]].forEach(row => tb.appendChild(trow(L, row)));
+    out.appendChild(t);
+    if (d.notes.length) out.appendChild(el('div', 'note', d.notes.join(' ')));
+    if (a.cloud_on && !b.cloud_on) out.appendChild(el('div', 'note', 'Cloud models are off here and will be on after this.'));
+    const go = el('button', 'danger', 'Replace all settings'), box = el('div', 'addform'); box.appendChild(go); out.appendChild(box);
+    go.addEventListener('click', async () => {
+      go.disabled = true; say('#rsMsg', 'Restoring…', true);
+      const x = await act('#rsMsg', () => api('/api/restore/apply', { id: d.id }), r => `Done. All settings are those of the backup. The ones from before are in ${r.data.copy} in the data folder.`);
+      out.textContent = ''; if (x.ok) { $('#rsFile').value = ''; $('#rsKey').value = ''; }
+    });
+  });
+
+  // ---------------------------------------------------------------- loading
+  // Everything the page shows, where it comes from, and by which changes it is touched. The proxy names the parts that changed, in this window, in
+  // another one or by a program, and exactly what shows them is loaded again.
+  const REV_OF = {};
+  const part = (name, url, take) => Live.source(() => api(url), r => { if (r.ok) REV_OF[name] = r.rev; take(r); });
+  const drawAccounts = () => { renderAccounts(); renderSteps(); if (MODELS) renderModels(); }, drawModels = () => { renderModels(); renderCCats(); ccForm.news(ccValue(ccEditing), REV_OF.models); if (BUD) renderBudgets(); };
+  const drawBudgets = () => { renderBudgets(); renderSteps(); }, drawState = () => { renderClients(); renderSteps(); };
+  const loadStatus = part('status', '/api/cloud/status', r => { if (r.ok) { STATUS = r.data; Live.when(always, renderStatus); renderBackup(); } else if (r.status !== 401) banner(errOf(r, 'Cloud status failed')); });
+  let accStates = '';
+  const loadAccounts = part('accounts', '/api/cloud/accounts', r => {
+    if (r.ok) { ACC = r.data.accounts || []; PROVIDERS = r.data.providers || PROVIDERS; } else if (r.status) { ACC = []; say('#accMsg', errOf(r, 'Accounts unavailable')); }
+    Live.when(always, drawAccounts); const now = JSON.stringify(ACC.map(a => [a.id, a.status])); if (accStates && now !== accStates) loadStatus(); accStates = now;       // a pause of an account ends by itself
+  });
+  const loadModels = part('models', '/api/cloud/models', r => { if (!r.ok) { say('#cmMsg', errOf(r)); return; } MODELS = r.data; Live.when(always, drawModels); });
+  const loadBudgets = part('budgets', '/api/cloud/budgets', r => { if (!r.ok) { say('#bMsg', errOf(r)); return; } BUD = r.data; Live.when(always, drawBudgets); });
+  const loadGK = part('gk', '/api/cloud/gatekeeper', r => { if (!r.ok) { say('#gMsg', errOf(r)); return; } GK = r.data; gkLive.news(GK, r.rev); Live.when(always, renderSteps); });
+  const loadTrial = part('trial', '/api/cloud/trial', r => { if (!r.ok) { say('#tlMsg', errOf(r)); return; } TRIAL = r.data; Live.when(always, renderTrial); });
+  const loadFirsts = Live.source(() => api(fwUrl()), r => { if (!r.ok) { if (r.status !== 409) say('#fwMsg', errOf(r)); $('#fwCard').hidden = r.status === 409; return; } $('#fwCard').hidden = false; FIRSTS = r.data; Live.when(always, renderFirsts); });
+  const loadAsk = part('ask', '/api/cloud/ask', r => { if (!r.ok) { say('#clMsg', errOf(r)); return; } ASK = r.data; Live.when(always, renderAsk); });
+  const loadState = part('state', '/api/state', r => { if (r.ok) { STATE = r.data; Live.when(always, drawState); } });
+  const loadFacts = part('facts', '/api/models/facts', r => { if (!r.ok) { say('#trMsg', errOf(r)); return; } FACTS = r.data; Live.when(always, renderTrust); });
+  const loadShare = part('share', '/api/share', r => { if (!r.ok) { say('#shMsg', errOf(r)); return; } SHARE = r.data; Live.when(always, renderShare); });
+  const loadLocals = part('locals', '/v1/models', r => { if (r.ok && r.data) { LOCALS = r.data.data; Live.when(always, renderLocalModels); } });
+  const LOADS = { status: loadStatus, accounts: loadAccounts, models: loadModels, budgets: loadBudgets, gk: loadGK, trial: loadTrial, firsts: loadFirsts, ask: loadAsk, state: loadState, facts: loadFacts, share: loadShare, locals: loadLocals };
+  const TOUCHES = { backends: ['share', 'facts', 'locals', 'state'], known_models: ['facts', 'locals'], disabled_models: ['facts', 'locals'], categories: ['facts', 'locals'], aliases: ['locals'], default_chain: ['locals'], approved: ['state', 'facts'],
+    cloud: ['status', 'models', 'gk', 'facts', 'locals', 'trial', 'ask'], trial: ['trial'], firsts: ['firsts'], asking: ['ask'], cloud_accounts: ['accounts', 'status', 'models', 'facts'], budgets: ['budgets', 'status'], share: ['share'], facts: ['facts'] };
+  function showTime() { $('#updated').textContent = 'Up to date, ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); }
+  async function loadParts(parts) {
+    const names = parts ? [...new Set(parts.flatMap(p => TOUCHES[p] || []))] : Object.keys(LOADS); if (!names.length) return;
+    await Promise.all(names.map(n => LOADS[n]())); if (PREV && (!parts || parts.some(p => /^(share|facts|backends)$/.test(p)))) loadPreview(); showTime();
+  }
+  function drawAll() { if (STATUS) renderStatus(); drawAccounts(); if (MODELS) drawModels(); if (BUD) drawBudgets(); if (TRIAL) renderTrial(); if (FIRSTS) renderFirsts(); if (ASK) renderAsk(); if (STATE) drawState(); if (FACTS) renderTrust(); if (SHARE) renderShare(); }
+  const news = (wait, o) => api(`/api/changes?wait=${wait}&since=${encodeURIComponent(REV || '')}`, undefined, undefined, o);
+  // After a change made here. If the proxy refused it or can't be asked, everything is drawn as it was, so that no switch shows something that isn't so.
+  async function after(r) {
+    const n = await news(0); if (n.ok) { await loadParts(n.data.parts); REV = n.rev; }
+    if (poll) poll.abort(); if (!r.ok || !n.ok) drawAll();
+  }
+  // Waits for changes made elsewhere: one request that the proxy answers as soon as there is one, and after 25 seconds if not. Only while the page is seen.
+  let listening = false;
+  async function listen() {
+    if (listening) return; listening = true; const nap = s => new Promise(f => setTimeout(f, s * 1000));
+    while (signedIn && !document.hidden) {
+      const since = REV; poll = new AbortController(); const r = await news(1, { signal: poll.signal }); poll = null;
+      await Live.idle(); if (r.stopped || since !== REV) continue;                              // a change made here has loaded it already
+      if (!r.ok) { if (signedIn) await nap(5); continue; }
+      await loadParts(r.data.parts); if (since === REV) REV = r.rev; if (r.data.full) await nap(10);
+    }
+    listening = false;
+  }
+  Live.shown(listen); document.addEventListener('visibilitychange', () => { if (document.hidden && poll) poll.abort(); }); Live.hear('auth', () => loadAll());
   function banner(t) { const b = $('#banner'); b.textContent = t || ''; b.classList.toggle('show', !!t); }
   async function loadAll() {
     // The public state says whether we're signed in, so a signed-out visit doesn't log a 401.
@@ -896,13 +1349,12 @@
     const r = await loadStatus();
     if (r.status === 401) { showSignIn(); return; }
     if (!r.ok) { banner(r.status === 0 ? 'Cannot reach the proxy.' : errOf(r, 'The cloud features are not available')); return; }
-    banner(''); showSignedIn();
-    await Promise.all([loadAccounts(), loadModels(), loadBudgets(), loadGK(), loadLog(), loadState(), loadLocalModels()]);
-    $('#updated').textContent = 'Loaded ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    banner(''); showSignedIn(); STATE = s.data; REV = s.rev;
+    await loadParts(null); listen();
   }
-  // Status and accounts change on their own (cooldowns, spend): refresh them, but never the forms.
-  setInterval(() => { if (!signedIn || document.hidden) return; loadStatus(); if (!document.activeElement || !$('#accBody').contains(document.activeElement)) loadAccounts(true); }, 20000);
-  editCC(null, null);
+  // What accounts have spent changes with every request to the cloud, and nobody announces it.
+  setInterval(() => { if (!signedIn || document.hidden) return; loadAccounts(); if (SHARE && SHARE.enabled) loadShare(); }, 20000);
+  ccForm.set(null);
   loadAll();
 })();
 </script>

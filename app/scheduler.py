@@ -4,7 +4,11 @@ Every request becomes a Job with a priority (0 interactive, 1 high, 2 normal, 3 
 *slot*: a machine's main model (capacity 1 for a single-stream machine, e.g. a model with a speculative-decoding
 drafter) or one of its resident small models (several at once). Rules:
 
-- A free slot goes to the best waiting job that can use it: lowest priority number, then arrival order.
+- A free slot goes to the best waiting job that can use it: lowest priority number, then the clients take turns.
+- Fair turns: within a priority, each client has a count of the turns it had on a slot, and the lowest one goes next. One
+  that comes new starts at the count that is being served now, so a program with 200 requests lets another one in after its
+  running request, and from then on they alternate. A turn costs 1 / weight. Clients with the same count go by waiting time.
+  Waiting is worth up to `PATIENCE` turns (one for every `TURN_SECONDS`), so nobody waits for ever while new ones keep coming.
 - Background jobs only start on a machine whose main model has had nothing to do for a while, and never while a
   more urgent job waits for that slot. "A while" follows recent demand: `bg_idle` seconds (60) x the share of
   `busy_requests` (4) other requests that started there in the last `activity_window` seconds (5 min). A machine
@@ -14,8 +18,7 @@ drafter) or one of its resident small models (several at once). Rules:
   background jobs to step aside (preempt). The background job is cancelled upstream and re-queued with its
   original place in line; it is retried from the start once the machine is idle again.
 - Client weight: a job's waiting time counts `weight` times (a "-2x" client: double, untagged clients: 0.5 by
-  default). Within the same priority, the job with the longest *weighted* wait goes first, and aging (below)
-  uses the weighted wait too, so a 2x client's background work reaches "best" after 5 min instead of 10.
+  default), and it gets that many times the turns of others. Aging (below) uses the weighted wait too, so a 2x client's background work reaches "best" after 5 min instead of 10.
 - Timed overrides (set on the dashboard for N minutes, per client tag): "boost" makes every request of that
   client interactive (it goes first and may pause background work); "throttle" makes them background work
   that doesn't age (runs only on an idle machine); "pause" holds them in line (nothing new starts).
@@ -28,14 +31,25 @@ drafter) or one of its resident small models (several at once). Rules:
   `age_full` seconds (10 min) it ranks as a normal ("best") job. From then on it is treated as normal work: no
   idle-machine rule, it may share a slot, and urgent requests no longer pause it. Between the two points it still
   waits for an idle machine but goes ahead of younger background jobs. age_full 0 turns aging off.
+- Next in line: the admin can mark a waiting job (`put_next`). It then goes before every other waiting job on each
+  slot it can use, whatever their priority or wait, also before those that come later, and needs no idle machine.
+  It never interrupts a running job, a paused client stays paused, and it only gets the slots it could get anyway
+  (`candidates`). The mark is good for one answer. Each client has one mark at most; several clients go in the order
+  they were marked. If the marked job leaves without an answer, the mark passes to the client's first waiting job.
 """
 
 import collections
+import heapq
 import itertools
 import threading
 import time
 
+from watch import cut
+
 INTERACTIVE, HIGH, NORMAL, BACKGROUND = 0, 1, 2, 3
+NOT_MARKED = float("inf")            # rank of a job that nobody marked as next in line
+TURN_SECONDS = 600                   # so much (weighted) waiting is worth one turn
+PATIENCE = 1.5                       # and all waiting together at most so many
 PRIORITY_NAMES = {0: "interactive", 1: "high", 2: "normal", 3: "background"}
 _ALIASES = {"interactive": 0, "chat": 0, "urgent": 0, "high": 1, "fast": 1, "normal": 2, "default": 2,
             "low": 3, "background": 3, "batch": 3, "idle": 3}
@@ -62,6 +76,7 @@ class Job:
         self.weight = min(10.0, max(0.1, float(weight or 1.0)))
         self.seq = jid               # place in line; kept when a background job is preempted
         self.priority = priority
+        self.cred = None             # the key or name it was made with (set by the proxy)
         self.tag, self.category, self.requested, self.ip, self.stream = tag, category, requested, ip, stream
         self.state = "waiting"       # waiting | running
         self.slot = None
@@ -72,14 +87,17 @@ class Job:
         self.run_started = None      # start of the current attempt (for service-time estimates)
         self._sched = None
         self._rank_cache = None
+        self._paid = None            # (slot, cost) of its last turn: given back if it has to come again
         self._candidates = []        # slot keys this job may use, in preference order (see the property)
         self.preempt = threading.Event()
         self.cancel = threading.Event()
         self.event = threading.Event()   # set when something this job waits for may have changed
         self.preemptions = 0
-        self.conn = None             # upstream connection while running (closed to cancel/preempt)
+        self.conn = None             # upstream connection while running (cut to cancel/preempt)
         self.note = ""
         self.thinking = None         # thinking level (set by the proxy), shown in the live queue
+        self.turn = None             # marked as next in line: the number of the mark, lower goes first
+        self.had_turn = False        # a machine dealt with it (set by the proxy): its mark is used up
 
     @property
     def candidates(self):
@@ -92,12 +110,17 @@ class Job:
         else:
             self._candidates = list(slots)
 
+    @property
+    def client(self):
+        return self.tag or self.ip
+
     def rank(self):
         return (self.priority, self.seq)
 
     def view(self, now, effective=None, queue=None):
         eff = self.priority if effective is None else effective
         q = queue or {}
+        more = {"next": q["next"]} if "next" in q else {}
         return {"id": self.id, "state": self.state, "priority": PRIORITY_NAMES.get(self.priority, self.priority),
                 "override": q.get("override"),
                 "effective_priority": round(eff, 2), "aged": eff < self.priority, "weight": self.weight,
@@ -106,7 +129,7 @@ class Job:
                 "machine": self.machine, "model": self.model, "stream": self.stream,
                 "waited_s": round((self.started or now) - self.created, 1),
                 "running_s": round(now - self.started, 1) if self.started else None,
-                "preemptions": self.preemptions, "note": self.note, "thinking": self.thinking}
+                "preemptions": self.preemptions, "note": self.note, "thinking": self.thinking, **more}
 
 
 class Scheduler:
@@ -131,9 +154,16 @@ class Scheduler:
         self.jobs = {}
         self.waiting_on = collections.defaultdict(set)   # slot -> waiting jobs that could use it (index: with
         # hundreds of waiting requests, comparing every job with every other one on each wake-up doesn't scale)
+        self.waits = collections.defaultdict(collections.Counter)    # slot -> {client: how many of its jobs are in waiting_on}
         self.running = {}            # slot -> set of job ids
+        self.turns = collections.defaultdict(dict)       # slot -> {client: turns it had, see "Fair turns"}
+        self.turn_now = collections.defaultdict(float)   # slot -> the count that is being served
+        self._ahead = {}             # slot -> a waiting job that was before others there: looked at first the next time
+        self._lines = {}             # slot -> (when, {job id: place in line}), for estimates
+        self._old = set()            # the slots of _lines whose line has changed since
         self.main_idle_since = {}    # machine id -> time its main slot last became empty
         self._ids = itertools.count(1)
+        self._turns = itertools.count(1)
 
     # ------------------------------------------------------------------ lifecycle
     def new_job(self, priority, tag=None, category=None, requested=None, ip=None, stream=False, weight=1.0,
@@ -145,30 +175,115 @@ class Scheduler:
             return j
 
     def finish(self, job):
+        """The job is over. -> what became of its mark as next in line: None (it had none), "used", "gone" (the client
+        waits for nothing else), or the job of the same client that has it now."""
         with self.cond:
-            self._release_locked(job)
+            self._release_locked(job, done=True)
             self._set_candidates(job, ())
             self.jobs.pop(job.id, None)
             self.cond.notify_all()
+            if job.turn is None:
+                return None
+            if job.had_turn:
+                return "used"
+            now = time.time()
+            rest = [j for j in self.jobs.values() if j.client == job.client and j.state == "waiting"]
+            if not rest:
+                return "gone"
+            heir = min(rest, key=lambda j: self._rank(j, now))
+            self._mark(heir, job.turn)
+            return heir
 
-    def release(self, job):
-        """Give the slot back (the job may try again elsewhere or wait)."""
+    # ------------------------------------------------------------------ next in line
+    def _mark(self, job, turn):
+        job.turn, job._rank_cache = turn, None
+        self._lines.clear()
+        for j in self.jobs.values():         # it may start now, or somebody else may again
+            j.event.set()
+        self.cond.notify_all()
+
+    def put_next(self, jid):
+        """Mark a waiting job as next in line. A client has one mark: another of its jobs gives it up, with its place among
+        the marks. -> the job. ValueError says why not."""
         with self.cond:
-            self._release_locked(job)
+            job = self.jobs.get(jid)
+            if job is None:
+                raise ValueError("This request isn't in the queue any more.")
+            if job.state != "waiting":
+                raise ValueError("This request is running already.")
+            if self.override(job.tag) == "pause":
+                raise ValueError(f"{job.client} is paused. End the pause first (Control).")
+            if job.turn is None:
+                old = next((j for j in self.jobs.values() if j.turn is not None and j.state == "waiting" and j.client == job.client), None)
+                turn = old.turn if old else next(self._turns)
+                if old:
+                    self._mark(old, None)
+                self._mark(job, turn)
+            return job
+
+    def take_back(self, jid):
+        """The mark is taken away again. -> the job, or None if it had none (or runs already)."""
+        with self.cond:
+            job = self.jobs.get(jid)
+            if job is None or job.turn is None or job.state != "waiting":
+                return None
+            self._mark(job, None)
+            return job
+
+    def _places(self):
+        """{job id: 1, 2 ...} of the marked jobs that wait, in the order in which they go."""
+        marked = sorted((j for j in self.jobs.values() if j.turn is not None and j.state == "waiting"), key=lambda j: j.turn)
+        return {j.id: i for i, j in enumerate(marked, 1)}
+
+    def release(self, job, done=False):
+        """Give the slot back. The job may try again elsewhere or wait, unless it is done."""
+        with self.cond:
+            self._release_locked(job, done)
             self.cond.notify_all()
+
+    def give_back(self, job):
+        """Its turn came to nothing (busy, failed, paused for a more urgent one): it doesn't count. Said before release()."""
+        with self.cond:
+            if job._paid:
+                slot, cost = job._paid
+                if job.client in self.turns[slot]:
+                    self.turns[slot][job.client] -= cost
+                job._paid = None
+                self._old.add(slot)
 
     def _set_candidates(self, job, slots):
         with self.cond:
             for slot in job._candidates:
-                w = self.waiting_on.get(slot)
-                if w is not None:
-                    w.discard(job)
-                    if not w:
-                        self.waiting_on.pop(slot, None)
+                self._leave_line(job, slot)
             job._candidates = list(slots)
             if job.state == "waiting" and job.id in self.jobs:
                 for slot in job._candidates:
-                    self.waiting_on[slot].add(job)
+                    self._stand_in_line(job, slot)
+
+    def _leave_line(self, job, slot):
+        line = self.waiting_on.get(slot)
+        if line is None or job not in line:
+            return
+        self._old.add(slot)
+        line.discard(job)
+        n = self.waits[slot][job.client] = self.waits[slot][job.client] - 1
+        if not n:
+            del self.waits[slot][job.client]
+        if not line:
+            del self.waiting_on[slot], self.waits[slot]
+
+    def _stand_in_line(self, job, slot):
+        line, turns = self.waiting_on[slot], self.turns[slot]
+        if job in line:
+            return
+        self._old.add(slot)
+        self.waits[slot][job.client] += 1
+        if self.waits[slot][job.client] == 1:                # it comes new, or again: no credit from the time it was away
+            turns[job.client] = max(turns.get(job.client, 0.0), self.turn_now[slot])
+            if len(turns) > 1000:
+                here = set(self.waits[slot]) | set(heapq.nlargest(500, turns, key=turns.get))
+                self.turns[slot] = {c: n for c, n in turns.items() if c in here}
+        line.add(job)
 
     def _wake_slot(self, slot):
         for j in self.waiting_on.get(slot, ()):
@@ -179,7 +294,7 @@ class Scheduler:
         job.event.wait(timeout)
         job.event.clear()
 
-    def _release_locked(self, job):
+    def _release_locked(self, job, done=False):
         if job.slot is None:
             return
         ids = self.running.get(job.slot)
@@ -196,8 +311,10 @@ class Scheduler:
         freed = job.slot
         job.slot, job.state, job.conn, job.run_started = None, "waiting", None, None
         job.preempt.clear()
+        if done:
+            job._candidates = []
         for slot in job.candidates:
-            self.waiting_on[slot].add(job)
+            self._stand_in_line(job, slot)
         self._wake_slot(freed)
 
     def note_activity(self, bid):
@@ -211,6 +328,7 @@ class Scheduler:
 
     def wake(self):
         with self.cond:
+            self._lines.clear()
             for j in self.jobs.values():
                 j.event.set()
             self.cond.notify_all()
@@ -234,17 +352,19 @@ class Scheduler:
         return job.priority - (job.priority - NORMAL) * (waited - self.age_start) / (self.age_full - self.age_start)
 
     def _rank(self, job, now):
-        # Cached for a tenth of a second: the same jobs are compared many times per wake-up when hundreds wait.
+        # The priority is remembered for a tenth of a second: the same jobs are compared many times per wake-up when hundreds wait.
         c = job._rank_cache
-        if c is not None and 0 <= now - c[0] < 0.1:
-            return c[1]
-        r = (self.effective(job, now), -(now - job.created) * job.weight, job.seq)
-        job._rank_cache = (now, r)
-        return r
+        if c is None or not 0 <= now - c[0] < 0.1:
+            eff = self.effective(job, now)
+            if NORMAL < eff < BACKGROUND:    # on its way to normal: one group, in which clients take turns as well
+                eff = (NORMAL + BACKGROUND) / 2
+            c = job._rank_cache = (now, eff)
+        eff = c[1]
+        return (NOT_MARKED if job.turn is None else job.turn, eff, -(now - job.created) * job.weight, job.seq)
 
     def is_warm(self, job, bid):
         """The job's (long) conversation is probably still in machine `bid`'s prompt cache."""
-        return bool(job.conv) and job.prompt_est >= self.cache_min_tokens and job.conv in self.warm[bid]
+        return job.prompt_est >= self.cache_min_tokens and bool(job.conv) and job.conv in self.warm[bid]
 
     def served(self, job, bid):
         """The machine answered this conversation's turn: it is now the most recently cached one there."""
@@ -255,22 +375,75 @@ class Scheduler:
             if job.conv in w:
                 w.remove(job.conv)
             w.append(job.conv)
+            self._old.add((bid, "main"))
 
     def forget(self, bid):
         """The machine's cache is gone (model switched or restarted)."""
         with self.cond:
             self.warm.pop(bid, None)
+            self._old.add((bid, "main"))
 
     def _rank_on(self, job, slot, now):
-        """Rank for one slot: a warm conversation there counts as cache_affinity seconds of extra waiting."""
-        eff, neg_wait, seq = self._rank(job, now)
+        """Rank for one slot: the client whose turn it is there. A warm conversation there counts as cache_affinity seconds of extra
+        waiting."""
+        turn, eff, neg_wait, seq = self._rank(job, now)
         if self.cache_affinity and slot[1] == "main" and self.is_warm(job, slot[0]):
             neg_wait -= self.cache_affinity
-        return (eff, neg_wait, seq)
+        had = self.turns[slot].get(job.client, self.turn_now[slot])
+        return (turn, eff, had - min(PATIENCE, -neg_wait / TURN_SECONDS), neg_wait, seq)
+
+    def _waits_for(self, job, slot, now):
+        """Does somebody go before this job here? With hundreds of them the answer is nearly always yes, by the one that was found last."""
+        mine, line = self._rank_on(job, slot, now), self.waiting_on.get(slot, ())
+        o = self._ahead.get(slot)
+        if o is not None and o is not job and o in line and o.state == "waiting" and self._rank_on(o, slot, now) < mine and self._eligible(o, slot, now):
+            return True
+        for o in line:
+            if o is not job and o.state == "waiting" and self._rank_on(o, slot, now) < mine and self._eligible(o, slot, now):
+                self._ahead[slot] = o
+                return True
+        self._ahead.pop(slot, None)
+        return False
+
+    def _line(self, slot, now, job=None):
+        """{job id: how many go before it on this slot}, as it stands now. In a very long line it may be a second old, if `job` is in it."""
+        c = self._lines.get(slot)
+        if c is not None and 0 <= now - c[0] < 1 and (now - c[0] < 0.1 and slot not in self._old or
+                                                      job is not None and job.id in c[1] and len(c[1]) > 100):
+            return c[1]
+        waiting = [j for j in self.waiting_on.get(slot, ()) if j.state == "waiting"]
+        if len(self.waits.get(slot, ())) == len(waiting):        # one of each client: no turns to take
+            ranks = sorted((self._rank_on(j, slot, now), j.id) for j in waiting)
+            places = {jid: i for i, (_, jid) in enumerate(ranks)}
+            self._lines[slot] = (now, places)
+            self._old.discard(slot)
+            return places
+        groups = {}                          # (mark, priority) -> client -> its jobs
+        for j in waiting:
+            turn, eff, had, neg_wait, seq = self._rank_on(j, slot, now)
+            groups.setdefault((turn, eff), {}).setdefault(j.client, []).append((had, neg_wait, seq, j))
+        places, more = {}, collections.Counter()         # more: the turns each client will have had by then
+        for _, clients in sorted(groups.items(), key=lambda g: g[0]):
+            heap = []
+            for c, own in clients.items():
+                own.sort(key=lambda x: x[:3], reverse=True)          # the next one last
+                heap.append((own[-1][0] + more[c],) + own[-1][1:3] + (c,))
+            heapq.heapify(heap)
+            while heap:
+                c = heapq.heappop(heap)[3]
+                j = clients[c].pop()[3]
+                places[j.id] = len(places)
+                more[c] += 1 / j.weight
+                if clients[c]:
+                    n = clients[c][-1]
+                    heapq.heappush(heap, (n[0] + more[c],) + n[1:3] + (c,))
+        self._lines[slot] = (now, places)
+        self._old.discard(slot)
+        return places
 
     def _gated(self, job, now):
-        """Still background work: needs an idle machine, never shares a slot, can be paused."""
-        return self.effective(job, now) > NORMAL
+        """Still background work: needs an idle machine, never shares a slot, can be paused. Not while it is marked as next."""
+        return job.turn is None and self.effective(job, now) > NORMAL
 
     def bg_wait(self, bid, now=None):
         """Seconds the main model must have been idle before background work may start there (see module doc)."""
@@ -310,14 +483,14 @@ class Scheduler:
             for slot in slots:
                 if not self._eligible(job, slot, now):
                     continue
-                mine = self._rank_on(job, slot, now)
-                if any(o is not job and o.state == "waiting" and self._rank_on(o, slot, now) < mine
-                       and self._eligible(o, slot, now) for o in self.waiting_on.get(slot, ())):
+                if self._waits_for(job, slot, now):
                     continue  # someone more urgent / earlier (or warm) can take it
-                for c in job.candidates:  # running now: no longer waiting anywhere
-                    w = self.waiting_on.get(c)
-                    if w is not None:
-                        w.discard(job)
+                for c in job.candidates:     # running now: no longer waiting anywhere
+                    self._leave_line(job, c)
+                had = self.turns[slot].get(job.client, self.turn_now[slot])
+                self.turn_now[slot] = max(self.turn_now[slot], had)
+                job._paid = (slot, 1 / job.weight)
+                self.turns[slot][job.client] = had + job._paid[1]
                 self.running.setdefault(slot, set()).add(job.id)
                 job.slot, job.state, job.started, job.run_started = slot, "running", job.started or now, now
                 job.machine = slot[0]
@@ -350,10 +523,7 @@ class Scheduler:
                         o.note = f"paused for request #{job.id}"
                         conn = o.conn
                         if conn is not None:
-                            try:
-                                conn.sock and conn.sock.shutdown(2)
-                            except OSError:
-                                pass
+                            cut(conn.line)
             return True
 
     # ------------------------------------------------------------------ estimates
@@ -368,12 +538,10 @@ class Scheduler:
             return {}
         best = None
         for slot in job.candidates:
-            mine = self._rank_on(job, slot, now)
             cap = max(1, self.capacity(slot))
             typical = self.typical_run(slot)
             run = [self.jobs[i] for i in self.running.get(slot, ()) if i in self.jobs]
-            ahead = sum(1 for o in self.waiting_on.get(slot, ()) if o is not job and o.state == "waiting"
-                        and self._rank_on(o, slot, now) < mine)
+            ahead = self._line(slot, now, job).get(job.id, 0)
             busy = len(run) >= cap
             left = sum(max(5.0, typical - (now - (o.run_started or now))) for o in run) if busy else 0.0
             est = (left + ahead * typical) / cap
@@ -393,14 +561,21 @@ class Scheduler:
             self.cond.wait(timeout)
 
     # ------------------------------------------------------------------ views
-    def _view(self, j, now):
-        return j.view(now, self.effective(j, now), dict(self._estimate_locked(j, now), override=self.override(j.tag)))
+    def _view(self, j, now, places=None):
+        return j.view(now, self.effective(j, now), dict(self._estimate_locked(j, now), override=self.override(j.tag), **({} if places is None else {"next": places.get(j.id)})))
+
+    def _order(self, j, now):
+        """For lists: what runs, then what waits in the order in which it will probably go."""
+        mark, eff, neg_wait, seq = self._rank(j, now)
+        place = min((self._line(s, now, j).get(j.id, 0) for s in j.candidates), default=0) if j.state == "waiting" else 0
+        return (j.state != "running", mark, eff, place, neg_wait, seq)
 
     def snapshot(self):
         now = time.time()
         with self.cond:
-            jobs = sorted(self.jobs.values(), key=lambda j: (j.state != "running", self._rank(j, now)))
-            return [self._view(j, now) for j in jobs]
+            jobs = sorted(self.jobs.values(), key=lambda j: self._order(j, now))
+            places = self._places()
+            return [self._view(j, now, places) for j in jobs]
 
     def counts(self):
         with self.cond:
@@ -408,12 +583,13 @@ class Scheduler:
             return {"running": sum(1 for j in self.jobs.values() if j.state == "running"), "waiting": len(waiting),
                     "oldest_wait_s": round(time.time() - min((j.created for j in waiting), default=time.time()), 1)}
 
-    def for_caller(self, tag, ip):
-        """The caller's own requests (same tag, or same IP when it has no tag), with their place in line."""
+    def for_caller(self, tag, ip, own=None):
+        """The caller's own requests (same tag, or same IP when it has no tag), with their place in line.
+        own(job) decides instead, where names prove nothing."""
         now = time.time()
         with self.cond:
-            mine = [j for j in self.jobs.values() if (tag and j.tag == tag) or (not tag and ip and j.ip == ip)]
-            mine.sort(key=lambda j: (j.state != "running", self._rank(j, now)))
+            mine = [j for j in self.jobs.values() if (own(j) if own else (tag and j.tag == tag) or (not tag and ip and j.ip == ip))]
+            mine.sort(key=lambda j: self._order(j, now))
             return [self._view(j, now) for j in mine]
 
     def active_for_tag(self, tag):
@@ -434,8 +610,5 @@ class Scheduler:
             conn = j.conn
             self.cond.notify_all()
         if conn is not None:
-            try:
-                conn.sock and conn.sock.shutdown(2)
-            except OSError:
-                pass
+            cut(conn.line)
         return True

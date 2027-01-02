@@ -4,80 +4,48 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Local LLM Proxy Chat</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%20aria-hidden%3D%22true%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%229%22%20fill%3D%22%23f4f7fc%22/%3E%3Cpath%20d%3D%22M8%209h5c4%200%203%207%207%207h4M8%2016h16M8%2023h5c4%200%203-7%207-7%22%20fill%3D%22none%22%20stroke%3D%22%231d2b44%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22/%3E%3Ccircle%20cx%3D%228%22%20cy%3D%229%22%20r%3D%222.6%22%20fill%3D%22%232a78d6%22/%3E%3Ccircle%20cx%3D%228%22%20cy%3D%2216%22%20r%3D%222.6%22%20fill%3D%22%231baf7a%22/%3E%3Ccircle%20cx%3D%228%22%20cy%3D%2223%22%20r%3D%222.6%22%20fill%3D%22%23eb6834%22/%3E%3Ccircle%20cx%3D%2224.5%22%20cy%3D%2216%22%20r%3D%223%22%20fill%3D%22%231d2b44%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
 <style>
-  :root {
-    color-scheme: light;
-    --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
-    --grid: #e1e0d9; --border: rgba(11,11,11,.10); --wash: rgba(11,11,11,.04);
-    --s1: #2a78d6; --mine: #e8f0fb; --crit: #d03b3b; --good: #0ca30c; --warn-text: #8a5a00;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:where(:not([data-theme="light"])) {
-      color-scheme: dark;
-      --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink2: #c3c2b7; --muted: #898781;
-      --grid: #2c2c2a; --border: rgba(255,255,255,.10); --wash: rgba(255,255,255,.05);
-      --s1: #3987e5; --mine: #17283d; --warn-text: #fab219;
-    }
-  }
-  :root[data-theme="dark"] {
-    color-scheme: dark;
-    --page: #0d0d0d; --surface: #1a1a19; --ink: #ffffff; --ink2: #c3c2b7; --muted: #898781;
-    --grid: #2c2c2a; --border: rgba(255,255,255,.10); --wash: rgba(255,255,255,.05);
-    --s1: #3987e5; --mine: #17283d; --warn-text: #fab219;
-  }
-  * { box-sizing: border-box; }
   html, body { height: 100%; }
-  body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; display: flex; flex-direction: column; }
-  button, select, input, textarea { font: inherit; color: var(--ink); }
-  button { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
-  button:hover { background: var(--wash); }
-  button:disabled { opacity: .5; cursor: default; }
-  button.primary { background: var(--s1); color: #fff; border-color: transparent; }
-  button.primary:hover { filter: brightness(1.08); }
-  a.btn { text-decoration: none; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; font-size: 14px; }
-  a.btn:hover { background: var(--wash); }
-  :focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
-  select, input[type=number] { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
-
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface); }
-  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
-  header .spacer { flex: 1; }
-  #model { max-width: min(420px, 70vw); }
-  .tag { font-size: 11px; color: var(--ink2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
-  .opts { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 13px; color: var(--ink2); }
-  .opts label { display: inline-flex; align-items: center; gap: 6px; }
-  .opts input[type=number] { width: 84px; }
-
+  body { display: flex; flex-direction: column; font-size: 15px; }
+  .band { flex: none; }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 13px; color: var(--on-band2); margin-top: 12px; }
+  .opts label { display: inline-flex; align-items: center; gap: 7px; }
+  .opts input[type=number] { width: 90px; }
+  .band select { background: var(--lane); border-color: transparent; color: var(--on-band); }
+  #model { max-width: min(420px, 70vw); font-weight: 600; }
+  .band .tag { background: var(--lane); color: var(--on-band2); }
   main { flex: 1; overflow-y: auto; }
   .thread { max-width: 860px; margin: 0 auto; padding: 18px 16px 8px; }
   .empty { color: var(--muted); text-align: center; padding: 60px 10px; }
   .empty b { color: var(--ink2); }
-  .msg { margin: 0 0 18px; }
+  .thread .msg { font-size: 15px; color: var(--ink); min-height: 0; margin: 0 0 18px; }
   .msg .who { font-size: 12px; color: var(--muted); margin-bottom: 4px; display: flex; gap: 8px; align-items: center; }
   .msg .body { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .msg.user .body { background: var(--mine); border-radius: 12px; padding: 10px 14px; display: inline-block; max-width: 100%; }
+  .msg.user .body { background: var(--accent-wash); border-radius: 16px 16px 4px 16px; padding: 11px 16px; display: inline-block; max-width: 100%; }
   .msg.user { text-align: right; }
   .msg.user .who { justify-content: flex-end; }
   .msg .imgs { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-bottom: 6px; }
   .msg .imgs img { max-height: 140px; max-width: 220px; border-radius: 8px; border: 1px solid var(--border); }
-  .msg.err .body { color: var(--crit); }
+  .msg.err .body { color: var(--crit-text); }
   details.think { margin: 0 0 8px; border-left: 3px solid var(--grid); padding: 2px 0 2px 10px; color: var(--ink2); font-size: 14px; }
   details.think summary { cursor: pointer; color: var(--muted); font-size: 13px; }
   details.think .body { margin-top: 6px; }
-  .stats { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .msg .stats { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .stats b { color: var(--ink2); font-weight: 600; }
   .cursor::after { content: "▍"; animation: blink 1s steps(2) infinite; color: var(--muted); }
   @keyframes blink { 50% { opacity: 0; } }
   .waiting { color: var(--muted); font-size: 14px; }
 
-  footer { border-top: 1px solid var(--border); background: var(--surface); }
+  footer { background: var(--surface); box-shadow: 0 -4px 18px rgba(21,27,38,.08); }
   .composer { max-width: 860px; margin: 0 auto; padding: 10px 16px 14px; }
   .attach { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-  .chip { position: relative; }
-  .chip img { height: 56px; border-radius: 6px; border: 1px solid var(--border); display: block; }
-  .chip button { position: absolute; top: -8px; right: -8px; width: 22px; height: 22px; padding: 0; border-radius: 50%; font-size: 12px; line-height: 1; }
-  .row { display: flex; gap: 8px; align-items: flex-end; }
-  textarea { flex: 1; resize: none; min-height: 44px; max-height: 220px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--page); }
+  .attach .chip { padding: 0; background: none; position: relative; }
+  .attach .chip img { height: 56px; border-radius: 6px; border: 1px solid var(--border); display: block; }
+  .attach .chip button { position: absolute; top: -8px; right: -8px; width: 22px; height: 22px; padding: 0; min-height: 0; border-radius: 50%; font-size: 12px; line-height: 1; background: var(--ink); color: var(--page); }
+  .composer .row { display: flex; gap: 8px; align-items: flex-end; }
+  textarea { font: inherit; flex: 1; resize: none; min-height: 44px; max-height: 220px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--page); }
   .hint { font-size: 12px; color: var(--muted); margin-top: 6px; min-height: 16px; }
   .hint.warn { color: var(--warn-text); }
   .drop { outline: 2px dashed var(--s1); outline-offset: -6px; }
@@ -85,20 +53,23 @@
 </style>
 </head>
 <body>
-<header>
-  <h1>Local LLM Chat <span style="font-weight:400;color:var(--muted)">via proxy</span></h1>
-  <select id="model" aria-label="Model"></select>
-  <span class="tag" id="modelTag" hidden></span>
-  <div class="spacer"></div>
-  <button id="newChat" title="Start a new conversation">New chat</button>
-  <button id="themeBtn" aria-label="Theme">Theme: auto</button>
-  <div class="opts" style="flex-basis:100%">
+<header class="band"><div class="in">
+  <div class="top">
+    <h1><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#f4f7fc"/><path d="M8 9h5c4 0 3 7 7 7h4M8 16h16M8 23h5c4 0 3-7 7-7" fill="none" stroke="#1d2b44" stroke-width="2.4" stroke-linecap="round"/><circle cx="8" cy="9" r="2.6" fill="#2a78d6"/><circle cx="8" cy="16" r="2.6" fill="#1baf7a"/><circle cx="8" cy="23" r="2.6" fill="#eb6834"/><circle cx="24.5" cy="16" r="3" fill="#1d2b44"/></svg><span>Local LLM Chat</span></h1>
+    <nav class="nav" aria-label="Pages"><a href="/dashboard">Dashboard</a><a href="/settings">Settings</a><a href="/chat" aria-current="page">Chat</a></nav>
+    <div class="spacer"></div>
+    <button id="newChat" title="Start a new conversation">New chat</button>
+    <button id="themeBtn" aria-label="Theme">Theme: auto</button>
+  </div>
+  <div class="opts">
+    <select id="model" aria-label="Model"></select>
+    <span class="tag" id="modelTag" hidden></span>
     <label id="thinkLbl" title="How much the model thinks before it answers (the levels this model offers)">Thinking <select id="think" aria-label="Thinking level"></select></label>
     <label>Max reply tokens <input type="number" id="maxTok" min="16" step="256" value="4096"></label>
     <label>Temperature <input type="number" id="temp" min="0" max="2" step="0.1" placeholder="model's"></label>
     <span id="loadState"></span>
   </div>
-</header>
+</div></header>
 
 <main id="scroller"><div class="thread" id="thread">
   <div class="empty" id="empty"><b>Test your local models.</b><br>Each reply shows how long the first token took and how fast the model read your prompt and wrote its answer.<br>Attach, paste or drop an image to try a vision model.</div>
@@ -115,6 +86,7 @@
   <div class="hint" id="hint" aria-live="polite"></div>
 </div></footer>
 
+<script src="/live.js"></script>
 <script>
 (function () {
   'use strict';
@@ -128,16 +100,16 @@
   function applyTheme(m) { if (m === 'light' || m === 'dark') document.documentElement.dataset.theme = m; else delete document.documentElement.dataset.theme; themeBtn.textContent = 'Theme: ' + (m === 'light' || m === 'dark' ? m : 'auto'); }
   applyTheme(store('theme'));
   themeBtn.addEventListener('click', () => { const c = store('theme'); const n = c === 'light' ? 'dark' : c === 'dark' ? 'auto' : 'light'; store('theme', n); applyTheme(n); });
+  Live.hear('theme', () => applyTheme(store('theme')));
 
   // ---------------------------------------------------------------- models (from the proxy)
   let MODELS = [], ST = null, THINK = {};
   const sel = $('#model');
+  const plain = v => { try { return v && decodeURIComponent(v); } catch (e) { return v; } };   // a name with an emoji or in another script comes percent-encoded
   const mname = id => { const m = ST && ST.machines.find(x => x.id === id); return m ? m.name : id; };
-  async function loadModels() {
-    try {
-      let v = { data: [] };
-      [ST, v] = await Promise.all([fetch('/api/state').then(r => r.json()), fetch('/v1/models').then(r => r.ok ? r.json() : v).catch(() => v)]);
-      THINK = Object.fromEntries((v.data || []).map(x => [x.id, x.reasoning]));
+  const loadModels = Live.source(async () => { const [s, v] = await Promise.all([Live.ask('/api/state'), Live.ask('/v1/models')]); return { s, v }; }, ({ s, v }) => {
+      if (!s.ok) { hint('Cannot reach the proxy: ' + Live.reason(s, 'it answered with an error'), true); return; }
+      ST = s.data; THINK = Object.fromEntries(((v.ok && v.data.data) || []).map(x => [x.id, x.reasoning]));
       const eff = ST.effective_default;
       const effModel = eff ? ST.models.find(x => x.id === eff[0]) : null;
       MODELS = [{ id: 'default', label: 'Default (automatic' + (eff ? ': ' + eff[0].split('/').pop() + ' on ' + mname(eff[1]) : '') + ')', vision: !!(effModel && effModel.vision) }]
@@ -147,12 +119,8 @@
         }))
         .concat(ST.models.filter(x => x.enabled).map(x => ({ id: x.id, label: x.id + (x.vision ? '  · sees images' : ''), vision: x.vision, machines: x.machines })));
       const keep = sel.value || store('proxyChatModel') || (ST.categories && ST.categories.chat ? 'chat' : 'default');
-      sel.textContent = '';
-      MODELS.forEach(x => { const o = el('option', null, x.label); o.value = x.id; sel.appendChild(o); });
-      sel.value = MODELS.some(x => x.id === keep) ? keep : 'default';
-      showModelState();
-    } catch (e) { hint('Cannot reach the proxy: ' + e.message, true); }
-  }
+      sel._after = showModelState; Live.options(sel, MODELS.map(x => [x.id, x.label]), MODELS.some(x => x.id === keep) ? keep : 'default');
+  });
   function current() { return MODELS.find(x => x.id === sel.value) || {}; }
   function showModelState() {
     const m = current(), tag = $('#modelTag'), st = $('#loadState');
@@ -162,20 +130,20 @@
     if (m.category) {
       const now = m.category.now || [];
       st.textContent = now.length ? `→ ${now[0][0].split('/').pop()} on ${mname(now[0][1])}` + (now.length > 1 ? `  (then: ${now.slice(1).map(x => x[0].split('/').pop() + ' on ' + mname(x[1])).join(', ')})` : '') : 'no machine can serve this category right now';
-      st.style.color = now.length ? 'var(--good)' : 'var(--crit)';
+      st.style.color = now.length ? 'var(--on-band2)' : 'var(--on-band-crit)';
     } else if (m.id === 'default') {
       const eff = ST.effective_default;
       st.textContent = eff ? `→ ${eff[0].split('/').pop()} on ${mname(eff[1])}` + (ST.default_chain.length > 1 ? `  (fallbacks: ${ST.default_chain.slice(1).map(x => x.split('/').pop()).join(', ')})` : '') : 'no default model can be served right now';
-      st.style.color = eff ? 'var(--good)' : 'var(--crit)';
+      st.style.color = eff ? 'var(--on-band2)' : 'var(--on-band-crit)';
     } else {
       const ms = m.machines || [];
       st.textContent = ms.length ? ms.map((x, i) => (x.online === false ? '○ ' : '● ') + x.name + (x.loaded ? ' (loaded)' : '') + (i === 0 ? ' [primary]' : '')).join('  →  ') : 'no machine has this model right now';
-      st.style.color = ms.some(x => x.online) ? 'var(--ink2)' : 'var(--crit)';
+      st.style.color = ms.some(x => x.online) ? 'var(--on-band2)' : 'var(--on-band-crit)';
     }
     refreshAttachHint();
   }
   sel.addEventListener('change', () => { store('proxyChatModel', sel.value); showModelState(); });
-  setInterval(loadModels, 5000);
+  setInterval(loadModels, 5000); Live.shown(loadModels); Live.hear('auth', loadModels);
 
   // ---------------------------------------------------------------- options
   const think = $('#think'), maxTok = $('#maxTok'), temp = $('#temp');
@@ -186,7 +154,7 @@
     const id = current().id, r = THINK[id], lbl = $('#thinkLbl'), want = store('chatThink');
     lbl.hidden = !r;
     const levels = r ? r.supported_efforts || [] : [], key = id + '|' + levels.join(',');
-    if (key === thinkFor) return;  // refreshed every 5 s: keep the user's pick while nothing changed
+    if (key === thinkFor || Live.isOpen(think)) return;  // refreshed every 5 s: keep the user's pick while nothing changed
     thinkFor = key; think.textContent = '';
     if (!r) return;
     const dflt = r.default_effort, onOff = levels.filter(x => x !== 'none').length <= 1;
@@ -295,7 +263,7 @@
 
     try {
       const r = await fetch('/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Client': 'proxy-chat-page' }, body: JSON.stringify(body), signal: ctrl.signal });
-      served = { machine: r.headers.get('X-LocalLLM-Machine'), model: r.headers.get('X-LocalLLM-Model'), failovers: Number(r.headers.get('X-LocalLLM-Failovers') || 0) };
+      served = { machine: plain(r.headers.get('X-LocalLLM-Machine')), model: r.headers.get('X-LocalLLM-Model'), failovers: Number(r.headers.get('X-LocalLLM-Failovers') || 0) };
       if (!r.ok) { let d = null; try { d = await r.json(); } catch (e) { } throw new Error((d && d.error && (d.error.message || d.error)) || ('HTTP ' + r.status)); }
       const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '';
       for (;;) {
